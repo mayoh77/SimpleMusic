@@ -93,6 +93,7 @@ details{margin:8px 0;color:var(--text2);font-size:14px;line-height:20px}summary{
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 24px}
 .hint{color:var(--text2);font-size:14px;line-height:20px;margin:8px 0}
 #e-live{margin:16px 0;padding:12px 0;border-block:1px solid var(--line)}
+#net{margin:20px 0 8px}#net>.label{display:block;margin:0!important}#n-row input{flex:1}#n-res{margin:4px 0 12px}#n-res h3{margin:8px 0}.hit{display:block;width:100%;text-align:left;padding:10px 12px;border-radius:12px;min-height:44px}.hit:hover{background:var(--surface)}.hit b{display:block;font-weight:500;overflow-wrap:anywhere}.hit small{display:block;font-size:13px;line-height:18px;color:var(--text2)}.hit[aria-pressed=true]{background:var(--text);color:var(--bg)}.hit[aria-pressed=true] small{color:inherit;opacity:.7}
 #e-note{display:flex;gap:10px;margin:12px 0 0}#e-note::before{content:"";flex:none;width:6px;height:6px;margin-top:8px;border-radius:50%;background:var(--accent)}
 #toast{position:fixed;left:50%;bottom:88px;transform:translateX(-50%);background:var(--text);color:var(--bg);border-radius:28px;padding:6px 8px 6px 20px;display:flex;gap:12px;align-items:center;max-width:calc(100vw - 32px);width:max-content;font-size:14px;line-height:20px;min-height:52px;z-index:3}
 #toast button{min-height:44px;padding:0 12px;font-weight:600}
@@ -121,6 +122,11 @@ details{margin:8px 0;color:var(--text2);font-size:14px;line-height:20px}summary{
 <form id="edit" class="in" hidden>
 <h2 id="e-head"></h2>
 <div id="drop"><button type="button" id="pickfile" class="btn">Datei wählen</button><input type="file" id="file" multiple hidden accept=".mid,.midi,.kar,.musicxml,.mxl,.xml,.cho,.crd,.chopro,.chordpro,.pro,.txt,audio/midi,text/plain"><p>MIDI, MusicXML, ChordPro oder Text. Du kannst Dateien auch hierher ziehen oder den Liedtext unten einfügen.</p></div>
+<section id="net"><label class="label" for="n-q">Online suchen</label><div class="row" id="n-row"><input id="n-q" type="search" maxlength="120" placeholder="Interpret und Titel" autocomplete="off" enterkeyhint="search"><button type="button" id="n-go" class="btn">Suchen</button></div>
+<p class="hint" id="n-info" role="status"></p>
+<div id="n-res" class="two" hidden><div><h3 class="label">Liedtext</h3><div id="n-l"></div></div><div><h3 class="label">MIDI</h3><div id="n-m"></div></div></div>
+<button type="button" id="n-use" class="btn fill" hidden></button>
+<div id="n-fit" class="two" hidden><div><label class="label" for="n-voice">Melodiespur</label><select id="n-voice"></select></div><div><label class="label" for="n-from">Text beginnt bei</label><select id="n-from"></select></div></div></section>
 <details><summary>Von einer Webseite übernehmen</summary><ol><li>Öffne das Lied im Browser, zum Beispiel bei Ultimate Guitar.</li><li>Markiere Text und Akkorde und kopiere sie.</li><li>Füge alles unten ein. Titel, Interpret, Kapodaster und Stimmung liest die App heraus, Tabulaturen und Seitentext lässt sie weg.</li></ol><p>Das ist für deinen eigenen Gebrauch gedacht. Direkt über den Link laden geht nicht, weil Ultimate Guitar das automatische Auslesen verbietet.</p></details>
 <p id="e-note" class="hint" role="status" hidden></p>
 <div class="two"><div><label class="label" for="e-title">Titel</label><input id="e-title" required maxlength="120"></div><div><label class="label" for="e-artist">Interpret</label><input id="e-artist" maxlength="120"></div></div>
@@ -239,18 +245,18 @@ function readMidi(buf){const v=new DataView(buf),u=new Uint8Array(buf);let p=0;c
   if(tag()==='RIFF'){while(p<u.length-4&&tag()!=='MThd')p++}
   if(tag()!=='MThd')throw Error('Das ist keine MIDI-Datei.');
   const div=v.getUint16(p+12);p+=8+v.getUint32(p+4);if(div&0x8000)throw Error('Diese MIDI-Datei nutzt Filmzeit statt Takte und lässt sich nicht lesen.');
-  const notes=[],raw=[],text=[],sigs=[],names=[],hint=new Set;let end=0,tr=0;
+  const notes=[],raw=[],text=[],sigs=[],names=[],hint=new Set,tempo=[],label=new Map;let end=0,tr=0;
   while(p+8<=u.length){const isT=tag()==='MTrk',len=v.getUint32(p+4);p+=8;const stop=Math.min(u.length,p+len);if(!isT){p=stop;continue}
-    tr++;let t=0,st=0,lead=false;const from=notes.length,on=new Map,vl=()=>{let n=0,b;do{b=u[p++];n=n*128+(b&127)}while(b&128&&p<stop);return n};
+    tr++;let t=0,st=0,lead=false,tn='';const from=notes.length,on=new Map,vl=()=>{let n=0,b;do{b=u[p++];n=n*128+(b&127)}while(b&128&&p<stop);return n};
     while(p<stop){t+=vl();let b=u[p];if(b&128){st=b;p++}else if(!(st&128))break;
       if(st===0xff){const ty=u[p++],l=vl(),d=u.subarray(p,p+l);p+=l;
-        if(ty===5)raw.push({t:t/div,s:decodeText(d)});else if(ty===1)text.push({t:t/div,s:decodeText(d)});else if(ty===3){const s=decodeText(d).trim();names.push(s);lead=/melod|vocal|voice|gesang|stimme|lead|sing/i.test(s)}
-        else if(ty===0x58)sigs.push({t:t/div,n:d[0],len:4/2**d[1],m:d[0]+'/'+2**d[1]});else if(ty===0x2f)break;st=0}
+        if(ty===5)raw.push({t:t/div,s:decodeText(d)});else if(ty===1)text.push({t:t/div,s:decodeText(d)});else if(ty===3){const s=decodeText(d).trim();names.push(s);tn=s;lead=/melod|vocal|voice|gesang|stimme|lead|sing/i.test(s)}
+        else if(ty===0x58)sigs.push({t:t/div,n:d[0],len:4/2**d[1],m:d[0]+'/'+2**d[1]});else if(ty===0x51&&l===3)tempo.push({t:t/div,s:(d[0]<<16|d[1]<<8|d[2])/1e6});else if(ty===0x2f)break;st=0}
       else if(st===0xf0||st===0xf7){const l=vl();p+=l;st=0}
       else{const k=st>>4,ch=st&15,a=u[p++],c=k===12||k===13?0:u[p++],id=ch*128+a;
         if(k===9&&c){if(ch!==9){if(!on.has(id))on.set(id,[]);on.get(id).push(t)}}
         else if(k===8||k===9){const s=on.get(id)?.shift();if(s!=null&&t>s){notes.push({t:s/div,d:(t-s)/div,p:a,v:tr*16+ch});end=Math.max(end,t/div)}}}}
-    if(lead)for(const n of notes.slice(from))hint.add(n.v);p=stop}
+    for(const n of notes.slice(from)){if(lead)hint.add(n.v);if(!label.has(n.v))label.set(n.v,tn)}p=stop}
   const bars=[];sigs.sort((a,b)=>a.t-b.t);let sg={n:4,len:1,m:'4/4'},si=0,t=0;
   while(t<Math.max(end,1)-1e-6&&bars.length<2000){while(si<sigs.length&&sigs[si].t<=t+1e-6){if(sigs[si].n>0)sg=sigs[si];si++}
     // 6/8 und Verwandte in punktierten Vierteln zählen
@@ -261,8 +267,12 @@ function readMidi(buf){const v=new DataView(buf),u=new Uint8Array(buf);let p=0;c
   for(const x of src){let s=x.s;if(/^[\\\n\r/]/.test(s)){br=true;if(s[0]==='\\')gap=true;s=s.replace(/^[\\/\r\n]+/,'')}const tail=/[\r\n]\s*$/.test(s);s=s.replace(/[\r\n]+/g,' ');if(tail)s=s.trimEnd()+' ';
     if(s.trim()){if(!spaced)s=/-$/.test(s)?s.slice(0,-1):s.trim()+' ';if(br&&lyr.length)lyr.at(-1).s=lyr.at(-1).s.trimEnd()+' ';lyr.push({t:x.t,s:s.replace(/[\[\]{}]/g,''),br:br&&lyr.length>0,gap:gap&&lyr.length>0});br=gap=false}
     if(tail)br=true}
+  // Viertel in Sekunden umrechnen, für den Abgleich mit Texten mit Zeitangabe
+  tempo.sort((a,b)=>a.t-b.t);if(!tempo.length||tempo[0].t>0)tempo.unshift({t:0,s:.5});let sum=0;tempo.forEach((x,i)=>{if(i)sum+=(x.t-tempo[i-1].t)*tempo[i-1].s;x.at=sum});
+  const sec=q=>{let a=0,b=tempo.length-1;while(a<b){const m=a+b+1>>1;if(tempo[m].t<=q)a=m;else b=m-1}return tempo[a].at+(q-tempo[a].t)*tempo[a].s};
+  const count=new Map;for(const n of notes)count.set(n.v,(count.get(n.v)||0)+1);const voices=[...count].map(([v,n])=>({v,n,name:label.get(v)||'',lead:hint.has(v)}));
   const meta=text.filter(x=>x.s.startsWith('@T')).map(x=>x.s.slice(2).trim());
-  return{title:meta[0]||names.find(n=>n&&!/^(track|spur|piano|guitar|untitled|drums|bass|vocals?|melody|words)\b/i.test(n))||'',artist:meta[1]||'',score:{notes,lyr,harm:null,bars,end},hint,guess:true}}
+  return{title:meta[0]||names.find(n=>n&&!/^(track|spur|piano|guitar|untitled|drums|bass|vocals?|melody|words)\b/i.test(n))||'',artist:meta[1]||'',score:{notes,lyr,harm:null,bars,end},hint,sec,voices,guess:true}}
 
 const KIND={major:'',minor:'m',dominant:'7','major-seventh':'maj7','minor-seventh':'m7',diminished:'dim',augmented:'aug','suspended-second':'sus2','suspended-fourth':'sus4','major-sixth':'6','minor-sixth':'m6','diminished-seventh':'dim7','half-diminished':'m7b5','dominant-ninth':'9'};
 function readXml(str){const d=new DOMParser().parseFromString(str,'application/xml');if(d.querySelector('parsererror')||!d.querySelector('score-partwise'))throw Error('Diese Notendatei lässt sich nicht lesen. Exportiere sie als MusicXML.');
@@ -282,7 +292,7 @@ function readXml(str){const d=new DOMParser().parseFromString(str,'application/x
   // Gehaltene Noten über den Taktstrich wieder zu einer Note verbinden
   const held=new Map;for(const n of notes.slice().sort((a,b)=>a.t-b.t)){const k=n.v+':'+n.p,o=held.get(k);if(n.tied&&o&&Math.abs(o.t+o.d-n.t)<1e-6){o.d+=n.d;n.d=0}else held.set(k,n)}
   const sung=notes.filter(n=>n.d>0);if(lp?.querySelector('lyric')){const i=parts.indexOf(lp)*100;sung.forEach(n=>Math.floor(n.v/100)*100===i&&hint.add(n.v))}
-  return{title:q(d,'work-title')||q(d,'movement-title'),artist:q(d,'identification > creator[type=composer]')||q(d,'identification > creator'),hint,score:{notes:sung,lyr,harm:harm.filter((h,i)=>!i||h.c!==harm[i-1].c),bars,end},guess:!harm.length}}
+  return{title:q(d,'work-title')||q(d,'movement-title'),artist:q(d,'identification > creator[type=composer]')||q(d,'identification > creator'),hint,voices:[...new Set(sung.map(n=>n.v))].map(v=>({v,n:sung.filter(n=>n.v===v).length,name:'',lead:false})),score:{notes:sung,lyr,harm:harm.filter((h,i)=>!i||h.c!==harm[i-1].c),bars,end},guess:!harm.length}}
 
 async function unzipXml(buf){const v=new DataView(buf),u=new Uint8Array(buf);let e=u.length-22;while(e>=0&&v.getUint32(e,true)!==0x06054b50)e--;if(e<0)throw Error('Die Datei ist beschädigt.');
   let p=v.getUint32(e+16,true);for(let i=v.getUint16(e+10,true);i>0;i--){const m=v.getUint16(p+10,true),size=v.getUint32(p+20,true),nl=v.getUint16(p+28,true),nm=decodeText(u.subarray(p+46,p+46+nl)),o=v.getUint32(p+42,true);
@@ -315,7 +325,8 @@ function cleanText(raw){let rows=raw.replace(/\r\n?/g,'\n').replace(/\u00a0/g,' 
 
 async function importFile(file){if(file.size>8e6)throw Error('Die Datei ist zu groß.');
   const buf=await file.arrayBuffer(),base=file.name.replace(/\.[^.]+$/,'').replace(/_/g,' '),h=new Uint8Array(buf.slice(0,4)),sig=String.fromCharCode(...h);
-  const done=r=>{if(!r.score.harm?.length&&r.score.notes.length)r.score.harm=detect(r.score.notes,r.score.bars,r.score.end);return{title:r.title||base,artist:r.artist||'',text:scoreText(r.score),mel:melodyOf(r.score,r.hint),capo:0,tune:0,note:r.guess?'Die Akkorde sind aus den Noten geschätzt. Hör sie dir gegen und ändere, was nicht passt.':''}};
+  // Rohdaten hängen zum Zusammenführen am Ergebnis, werden aber nicht gespeichert
+  const done=r=>{const m={...r,score:{...r.score}},x=conv(r);return Object.defineProperty(x,'midi',{value:m})},conv=r=>{if(!r.score.harm?.length&&r.score.notes.length)r.score.harm=detect(r.score.notes,r.score.bars,r.score.end);return{title:r.title||base,artist:r.artist||'',text:scoreText(r.score),mel:melodyOf(r.score,r.hint),capo:0,tune:0,note:r.guess?'Die Akkorde sind aus den Noten geschätzt. Hör sie dir gegen und ändere, was nicht passt.':''}};
   if(sig==='MThd'||sig==='RIFF')return done(readMidi(buf));
   if(sig.startsWith('PK'))return done(readXml(await unzipXml(buf)));
   if(sig.startsWith('%PDF'))throw Error('PDF geht nicht direkt. Markiere den Text im PDF, kopiere ihn und füge ihn hier ein.');
@@ -450,10 +461,10 @@ function drawScore(mel,{shift,conv,sp,W,size,tw}){const S=12,RX=10,RY=7.5,CL=42,
   return out.join('')}
 
 // Aus importierten Noten die Melodiestimme holen und in die ABC-Schreibweise bringen
-function melodyOf({notes,lyr,harm,bars,end},hint){if(!notes.length||!bars.length)return'';const Q=.25,q=x=>Math.round(x/Q)*Q,by=new Map;
+function melodyOf({notes,lyr,harm,bars,end},hint,only){if(!notes.length||!bars.length)return'';const Q=.25,q=x=>Math.round(x/Q)*Q,by=new Map;
   for(const n of notes){const k=n.v??0;if(!by.has(k))by.set(k,[]);by.get(k).push(n)}
   const lt=new Set(lyr.map(l=>q(l.t)));let best=null,bs=-1e9;
-  for(const [k,v] of by){const on=new Map;for(const n of v){const t=q(n.t);on.set(t,Math.max(on.get(t)||0,n.p))}const ps=[...on.values()],avg=ps.reduce((a,b)=>a+b,0)/ps.length,mono=on.size/v.length;
+  for(const [k,v] of by){if(only!=null&&k!==only)continue;const on=new Map;for(const n of v){const t=q(n.t);on.set(t,Math.max(on.get(t)||0,n.p))}const ps=[...on.values()],avg=ps.reduce((a,b)=>a+b,0)/ps.length,mono=on.size/v.length;
     const s=(lt.size?[...lt].filter(t=>on.has(t)).length/lt.size*60:0)+(hint?.has(k)?50:0)+Math.min(1,on.size/Math.max(8,bars.length*1.5))*20+mono*25-Math.abs(avg-70)*.6;if(s>bs){bs=s;best=v}}
   const top=new Map;for(const n of best){const t=q(n.t),e=Math.max(t+Q,q(n.t+n.d)),o=top.get(t);if(!o||n.p>o.p)top.set(t,{t,e,p:n.p})}
   let line=[...top.values()].sort((a,b)=>a.t-b.t);
@@ -475,6 +486,89 @@ function melodyOf({notes,lyr,harm,bars,end},hint){if(!notes.length||!bars.length
         else body+='z'+num(d);p+=d}};
     for(const n of pts){const s=Math.max(n.t,a);if(s>t)put(t,s,null);put(s,Math.min(n.e,z),n);t=Math.min(n.e,z)}if(t<z)put(t,z,null);body+='|';if(++cnt===4)flush()});
   flush();return line.length>3?out.join('\n'):''}
+</script>
+<script id="online">
+// Online-Suche (LRCLIB für Texte, BitMidi für MIDI) und Zusammenführen von Text und Melodie.
+const ONLINE={
+  async get(url,opt){let r;try{r=await fetch(url,{...opt,signal:AbortSignal.timeout(15000)})}catch{throw Error('ist gerade nicht erreichbar')}
+    if(r.status===429)throw Error('nimmt gerade keine weiteren Anfragen an, warte kurz');if(!r.ok)throw Error('antwortet mit Fehler '+r.status);return r},
+  async lyrics(q){const r=await this.get('https://lrclib.net/api/search?q='+encodeURIComponent(q),{headers:{'Lrclib-Client':'SimpleMusic (https://mayoh77.github.io/SimpleMusic/)'}}),seen=new Set;
+    return(await r.json()).filter(x=>!x.instrumental&&(x.syncedLyrics||x.plainLyrics)).sort((a,b)=>!!b.syncedLyrics-!!a.syncedLyrics).filter(x=>{const k=[x.trackName,x.artistName,Math.round(x.duration/3)].join('|').toLowerCase();return!seen.has(k)&&seen.add(k)}).slice(0,8)
+      .map(x=>({title:String(x.trackName||''),artist:String(x.artistName||''),dur:+x.duration||0,synced:x.syncedLyrics||'',plain:x.plainLyrics||''}))},
+  async midis(q){const r=await this.get('https://bitmidi.com/api/midi/search?q='+encodeURIComponent(q));
+    return((await r.json()).result?.results||[]).filter(x=>/^\/uploads\/\d+\.mid$/.test(x.downloadUrl)).slice(0,10).map(x=>({name:String(x.name||'').replace(/\.midi?$/i,'').replace(/[-_]+/g,' ').trim(),file:x.downloadUrl,page:/^\/[\w-]+$/.test(x.url)?'https://bitmidi.com'+x.url:''}))},
+  async midi(m){const b=await(await this.get('https://bitmidi.com'+m.file)).arrayBuffer();if(b.byteLength>8e6)throw Error('liefert eine zu große Datei');return b}};
+
+// Zeilen aus LRC oder reinem Text: {t Sekunden oder null, text, gap neue Strophe}
+function lyricLines(synced,plain){const out=[];let gap=false;
+  if(synced)for(const r of synced.split(/\r?\n/)){const m=/^\s*((?:\[\d+:\d+(?:[.:]\d+)?\]\s*)+)(.*)$/.exec(r);if(!m)continue;
+    for(const x of m[1].matchAll(/\[(\d+):(\d+(?:[.:]\d+)?)\]/g))out.push({t:+x[1]*60+ +x[2].replace(':','.'),text:m[2].replace(/<[^>]*>/g,'').trim()})}
+  if(out.length){out.sort((a,b)=>a.t-b.t);const p=(plain||'').split(/\r?\n/).map(s=>s.trim()),first=[];p.forEach((s,i)=>{if(s)first.push(i>0&&!p[i-1]&&first.length>0)});
+    const sung=out.filter((l,i)=>{if(/[\p{L}\d]/u.test(l.text))return true;if(out[i-1])out[i-1].end=l.t;return false});if(first.length===sung.length)sung.forEach((l,i)=>l.gap=first[i]);return sung}
+  for(const r of (plain||'').split(/\r?\n/)){const s=r.trim();if(!s){gap=out.length>0;continue}if(!/[\p{L}\d]/u.test(s)||/^\[.*\]$/.test(s))continue;out.push({t:null,text:s,gap});gap=false}
+  return out}
+
+// Silben nach Faustregeln für Deutsch und Englisch
+const isGerman=t=>/[äöüß]/i.test(t)||(t.match(/\b(und|ich|der|die|das|nicht|ist|du|ein)\b/gi)||[]).length>(t.match(/\b(the|and|you|is|to|of|my|in)\b/gi)||[]).length;
+function syllables(word,de){if(/[^-]-[^-]/.test(word))return word.split(/(?<=[^-]-)(?=[^-])/).flatMap(w=>syllables(w,de));
+  const w=word.toLowerCase(),V=[],re=de?/(?:aa|ee|oo|ie(?!r[a-z])|ei|ai|au|eu|äu|qu[aeiouäöü]|[aeiouyäöüéèà])/g:/(?:(?:^|[aeiou])y(?=[aeiou])|qu|[aeiouyéèà]+)/g;
+  for(const m of w.matchAll(re)){if(!de&&m[0]==='e'&&/(?:som|wher|ther|hom|tim|mor|lov|sid|lif|lon|car|hop)$/.test(w.slice(0,m.index))&&/^e[bcdfghklmnpstw][a-z]/.test(w.slice(m.index)))continue;
+    if(!de&&(m[0]==='qu'||/^.?y$/.test(m[0])&&m.index===0&&w.length>1&&/[aeiou]/.test(w[m[0].length]||'')))continue;V.push([m.index,m.index+m[0].length])}
+  if(!de&&V.length>1){const [a]=V.at(-1),core=w.replace(/[^a-zéèà]+$/,''),tail=core.slice(a);
+    if(tail==='e'&&!/[^aeiou]le$/.test(core)||/^e[ds]$/.test(tail)&&!(tail==='ed'?/[td]ed$/:/(?:[sxz]|ch|sh|ce|ge)es$|[sxzcg]es$/).test(core))V.pop()}
+  if(V.length<2)return[word];const out=[];let p=0;
+  for(let i=0;i<V.length-1;i++){const a=V[i][1],b=V[i+1][0],c=w.slice(a,b);let cut=c.length<2?a:/(?:sch|ch|ck|ph|th|sh|qu|[bcdfgkpt][lr])$/.test(c)?b-/(?:sch|ch|ck|ph|th|sh|qu|[bcdfgkpt][lr])$/.exec(c)[0].length:b-1;if(cut<=p)cut=a;out.push(word.slice(p,cut));p=cut}
+  out.push(word.slice(p));return out}
+
+// Melodielinie einer Stimme: oberster Ton je Einsatz
+function voiceLine(notes,sec){const top=new Map;for(const n of notes){const t=Math.round(n.t*4)/4,o=top.get(t);if(!o||n.p>o.p)top.set(t,{t,e:Math.max(t+.25,Math.round((n.t+n.d)*4)/4),p:n.p})}
+  const L=[...top.values()].sort((a,b)=>a.t-b.t);L.forEach((n,i)=>{const x=L[i+1];if(x&&n.e>x.t)n.e=x.t;n.s=sec(n.t);n.z=sec(n.e);n.gap=i?Math.max(0,n.s-L[i-1].z):3});return L}
+
+// Zeilen auf die Melodie legen. Liefert Einsatznote je Zeile und die Kosten
+function placeLines(N,lines,from){const M=N.length,I=lines.length,S=N.map(n=>n.s),K=lines.map(l=>l.syl.length);if(!M||!I)return null;
+  const near=x=>{let a=0,b=M-1;while(a<b){const m=a+b>>1;if(S[m]<x)a=m+1;else b=m}return a&&x-S[a-1]<S[a]-x?a-1:a};
+  const timed=lines.every(l=>l.t!=null);let map=null;
+  if(timed){ // Aufnahme und MIDI sind verschieden schnell und beginnen verschieden: Tempo a und Versatz b suchen
+    const rate=(a,b)=>{let s=0,prev=near(a*lines[0].t+b);for(let i=0;i<I;i++){const x=a*lines[i].t+b,j=near(x),d=Math.abs(S[j]-x);s+=d<.7?(1-d/.7)*(.4+Math.min(1,N[j].gap*1.5)):-.5;
+        if(i+1<I){const k=near(a*lines[i+1].t+b),c=k-j;s-=Math.min(1.2,Math.abs(Math.min(c,K[i]*1.5)-K[i])/K[i]);prev=k}}return s};
+    let best=-1e9;// Die Gesangsspur beginnt fast immer mit der ersten Zeile
+    const try_=(a,b)=>{const j=near(a*lines[0].t+b);if(from!=null&&Math.abs(j-from)>1)return;const r=rate(a,b)-Math.abs(a-1)*I*.35-(from==null?Math.min(2,j*.25):0);if(r>best){best=r;map=[a,b]}};
+    const starts=from!=null?[N[from]]:N.filter(n=>n.gap>.25).slice(0,40).concat(N[0]);
+    for(let a=.8;a<=1.25;a+=.0125)for(const i of from!=null?[0]:[0,1,2])if(lines[i])for(const n of starts)try_(a,n.s-a*lines[i].t);
+    for(const st of [[.005,.15],[.0015,.05]]){const [a0,b0]=map,mid=lines[I>>1].t;for(let i=-4;i<=4;i++)for(let j=-5;j<=5;j++){const a=a0+i*st[0];try_(a,b0-(a-a0)*mid+j*st[1])}}}
+  const at=timed?lines.map(l=>map[0]*l.t+map[1]):null;
+  const cand=lines.map((l,i)=>{const c=[];if(at){for(let j=0;j<M;j++)if(Math.abs(S[j]-at[i])<2.5)c.push(j);if(!c.length)c.push(near(at[i]))}else for(let j=i+(from||0);j<M;j++)if(N[j].gap>.08||j===0||N[j-1].z-N[j-1].s>.45)c.push(j);return c});
+  if(from!=null)cand[0]=[from];
+  const own=(i,j)=>(at?Math.min(3,Math.abs(S[j]-at[i])*1.6):0)-Math.min(1,N[j].gap*1.2)*1.5;
+  // Töne nach einer langen Pause zählen nicht mehr zur Zeile
+  const brk=new Array(M).fill(M);for(let j=M-2;j>=0;j--)brk[j]=N[j+1].gap>1.5?j+1:brk[j+1];
+  const fit=(i,a,b)=>{let e=Math.min(b,brk[a]);if(e-a<K[i]*.6)e=Math.min(b,brk[Math.min(M-1,e)]);const c=e-a;return(c<K[i]?(K[i]-c)*1.3:(c-K[i])*.45)/Math.sqrt(K[i])+Math.max(0,b-e)*(at?.02:.12)};
+  let prev=cand[0].map(j=>own(0,j)+(from!=null?0:Math.min(2,j*(at?.15:.25)))),back=[];
+  for(let i=1;i<I;i++){const cur=[],bk=[];for(const j of cand[i]){let b=1e9,q=-1;cand[i-1].forEach((h,x)=>{if(h>=j||!at&&j-h>K[i-1]*4+24)return;const c=prev[x]+fit(i-1,h,j);if(c<b){b=c;q=x}});cur.push(b+own(i,j));bk.push(q)}prev=cur;back.push(bk)}
+  let b=1e9,q=0;prev.forEach((c,x)=>{const t=c+fit(I-1,cand[I-1][x],M);if(t<b){b=t;q=x}});if(b>=1e8)return null;
+  const s=[];for(let i=I-1;i>=0;i--){s[i]=cand[i][q];if(i)q=back[i-1][q]}
+  return{start:s,cost:b/I}}
+
+// Silben einer Zeile auf ihre Töne verteilen
+function spread(N,a,b,syl){const K=syl.length,out=[];let e=a+1;while(e<b&&!(N[e].gap>1.5&&e-a>=K*.6))e++;const M=e-a;
+  if(M>=K){ // Überzählige Töne werden gehalten: am ehesten kurze, gebundene, unbetonte mit anderer Tonhöhe
+    const c=[];for(let j=a+1;j<e;j++){const n=N[j],p=N[j-1];c.push([(n.gap>.12?1.2:0)+(n.p===p.p?1:0)+Math.min(.8,n.z-n.s)+(Math.abs(n.p-p.p)>4?.3:0)-(p.z-p.s>.5?0:.1)+(n.t%1?0:n.t%2?.4:.6),j])}
+    const hold=new Set(c.sort((x,y)=>x[0]-y[0]).slice(0,M-K).map(x=>x[1]));let k=0;for(let j=a;j<e;j++)if(!hold.has(j))out.push([j,syl[k++]])}
+  else{const n=new Array(M).fill(1);for(let r=K-M;r>0;r--){let x=0,v=-1;for(let j=0;j<M;j++){const d=(N[a+j].z-N[a+j].s)/n[j];if(d>v){v=d;x=j}}n[x]++}
+    let k=0;for(let j=0;j<M;j++){out.push([a+j,syl.slice(k,k+n[j]).join('')]);k+=n[j]}}
+  return out}
+
+// MIDI und Text verbinden. voice: gewünschte Spur, sonst die passendste
+function mergeSong(midi,lines,voice,from){const {score,voices}=midi,sec=midi.sec||(q=>q/2),de=isGerman(lines.map(l=>l.text).join(' '));
+  lines=lines.map(l=>({...l,t:midi.sec?l.t:null,syl:l.text.replace(/[\[\]{}~_|*]/g,' ').split(/\s+/).filter(w=>/[\p{L}\d]/u.test(w)).flatMap(w=>{const s=syllables(w,de);s[s.length-1]+=' ';return s})})).filter(l=>l.syl.length);
+  if(!lines.length)throw Error('Der Text ist leer.');const need=lines.reduce((a,l)=>a+l.syl.length,0);let best=null;
+  const list=voices.map(v=>{const n=score.notes.filter(x=>x.v===v.v),L=voiceLine(n,sec);return{...v,L,mono:L.length/n.length,avg:n.reduce((a,x)=>a+x.p,0)/n.length}});
+  const ok=voice!=null?list.filter(v=>v.v===voice):list.filter(v=>v.avg>47&&v.mono>.45&&v.L.length>=need*.35);
+  for(const v of ok.length?ok:list){const r=placeLines(v.L,lines,voice!=null&&from<v.L.length?from:undefined);if(!r)continue;const c=r.cost-(v.lead?1.2:0)+(1-v.mono)*1.5+Math.max(0,55-v.avg)*.08;if(!best||c<best.c)best={c,v,r}}
+  if(!best)throw Error('Text und Melodie passen nicht zusammen. Versuche eine andere Spur oder eine andere MIDI-Datei.');
+  const N=best.v.L,lyr=[];lines.forEach((l,i)=>spread(N,best.r.start[i],best.r.start[i+1]??N.length,l.syl).forEach(([j,s],k)=>lyr.push({t:N[j].t,s,br:k===0&&i>0,gap:k===0&&i>0&&!!l.gap})));
+  const sc={...score,lyr};sc.harm=score.harm?.length?score.harm:detect(score.notes,score.bars,score.end);
+  return{text:scoreText(sc),mel:melodyOf(sc,new Set([best.v.v]),best.v.v),voice:best.v.v,from:best.r.start[0],starts:N.map((n,j)=>({j,t:n.s,gap:n.gap})).filter(x=>x.j<16||x.gap>.25||x.j===best.r.start[0]).slice(0,40),lyr}}
 </script>
 <script id="songs">
 // Gemeinfreie Lieder. Notiert in einer leichten Tonart; up = Halbtöne bis zur Ausgangstonart.
@@ -952,7 +1046,7 @@ function list(){const raw=$('q').value.trim(),w=norm(raw).split(/\s+/).filter(Bo
   $('list').innerHTML=hit.map(s=>{const v=(key?kbest:best)(s)[0],sp=key&&kspell(s,v,true),nm=key?v.chords.map(c=>chordName(c,sp)).join(', '):names(v);return`<button class="song" data-id="${esc(s.id)}" aria-current="${!editing&&cur===s.id}">${cover(s.title+s.id,44)}<span><b>${esc(s.title)}</b><small>${v.chords.length?esc(nm):key&&s.mel?'Nur Melodie':'Noch ohne Akkorde'}</small></span>${key&&!melody(s)?'<em>OHNE NOTEN</em>':v.capo?`<em aria-label="${capoText(v.capo)}">KAPO ${v.capo}</em>`:'<em></em>'}</button>`}).join('');
   if(!hit.length){const [t,p,b]=raw&&!base.length?['NICHTS',`„${esc(raw)}“ ist hier nicht dabei. Füge das Lied hinzu oder such es im Netz.`,1]:tab==='fav'&&!base.length?['LEER','Noch keine Favoriten. Tippe bei einem Lied auf das Herz.',0]:tab==='own'&&!base.length?['LEER','Noch keine eigenen Lieder. Importiere eine Datei oder füge einen Text ein.',1]:['0','Kein Lied kommt nur mit diesen Akkorden aus. Tippe weitere an.',0];
     $('list').innerHTML=`<div class="state"><strong>${t}</strong><p>${p}</p>${b?'<button id="add" class="btn fill">Lied hinzufügen</button>':''}${raw&&b?`<br><a target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent(raw+(key?' Noten MIDI':' Akkorde Gitarre'))}">Im Netz suchen</a>`:''}</div>`}
-  if($('add'))$('add').onclick=()=>edit(null,raw)}
+  if($('add'))$('add').onclick=()=>{edit(null,raw);if(raw&&!inClaude)search()}}
 
 // Griffbild als Punktraster: 6 Saiten, 4 Bünde
 function diagram(c){const g=grip(c);if(!g)return'<svg viewBox="0 0 96 104"><text x="48" y="60" fill="var(--text2)" font-size="13" text-anchor="middle">Kein Griffbild</text></svg>';
@@ -1013,12 +1107,40 @@ function open(id,keep){const s=find(id);if(!s)return;stop();cur=id;editing=null;
 const go=id=>{if(location.hash==='#'+id)open(id);else location.hash=id};
 function home(){stop();editing=null;document.body.classList.remove('open');list()}
 
-function edit(s,title=''){stop();editing=s?s.id:'neu';$('e-head').textContent=s?'Bearbeiten':'Neues Lied';
+function edit(s,title=''){netReset(s?[s.artist,s.title].filter(Boolean).join(' '):title);stop();editing=s?s.id:'neu';$('e-head').textContent=s?'Bearbeiten':'Neues Lied';
   fill({title:s?s.title:title,artist:s?.artist||'',text:s?.text||'',capo:s?.capo||0,tune:s?.tune||0,src:s?.src||'',mel:s?.mel||''});info('');
   $('view').hidden=$('bar').hidden=true;$('edit').hidden=false;document.body.classList.add('open');$('main').scrollTop=0;list()}
 const F=['title','artist','text','capo','tune','src','mel'],info=t=>{$('e-note').textContent=t;$('e-note').hidden=!t},fill=d=>{for(const k of F)if(d[k]!=null)$('e-'+k).value=d[k];live()},read=()=>Object.fromEntries(F.map(k=>[k,k==='capo'||k==='tune'?+$('e-'+k).value:k==='text'||k==='mel'?$('e-'+k).value:$('e-'+k).value.trim()]));
 function live(){const d=read(),c=chordsOf(parseSong(d.text));if(!c.length){$('e-live').textContent='Sobald Akkorde im Text stehen, erscheint hier die leichteste Fassung.';return}
   const v=versions(c,{...d,noCapo:pref.noCapo})[0];$('e-live').textContent=`Erkannt: ${c.map(x=>name(x)).join(', ')}. Vorschlag: ${names(v)}, ${capoText(v.capo)}.`}
+
+// Online-Suche: Text und MIDI auswählen, laden und zusammenführen. In Claude sind fremde Adressen gesperrt.
+const inClaude=!!window.claude;let net={};
+function netReset(q=''){net={l:[],m:[],li:-1,mi:-1,run:(net.run||0)+1};$('n-q').value=q;$('n-row').hidden=inClaude;$('n-res').hidden=$('n-use').hidden=$('n-fit').hidden=true;$('n-go').disabled=$('n-use').disabled=false;
+  $('n-info').innerHTML=inClaude?'Die Suche nach Text und MIDI gibt es in der <a href="https://mayoh77.github.io/SimpleMusic/" target="_blank" rel="noopener" style="color:inherit">GitHub-Version</a>.':'Fragt lrclib.net nach dem Text und bitmidi.com nach MIDI-Dateien. Für deinen eigenen Gebrauch, die Lieder bleiben in diesem Browser.'}
+const clock=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+function netShow(){const none='<p class="hint">Nichts gefunden.</p>',hit=(k,i,on,b,s)=>`<button type="button" class="hit" data-k="${k}" data-i="${i}" aria-pressed="${on}"><b>${esc(b)}</b>${s?`<small>${esc(s)}</small>`:''}</button>`;
+  $('n-res').hidden=false;$('n-l').innerHTML=net.lerr?`<p class="hint">${esc(net.lerr)}</p>`:net.l.map((x,i)=>hit('l',i,i===net.li,x.title,[x.artist,x.dur?clock(x.dur):'',x.synced?'mit Zeiten':''].filter(Boolean).join(' · '))).join('')||none;
+  $('n-m').innerHTML=(net.local?hit('m',-2,net.mi===-2,net.local.name,'Deine Datei'):'')+(net.merr?`<p class="hint">${esc(net.merr)}</p>`:net.m.map((x,i)=>hit('m',i,i===net.mi,x.name,'')).join('')||(net.local?'':none));
+  const l=net.li>=0,m=net.mi!==-1;$('n-use').hidden=!l&&!m;$('n-use').textContent=l&&m?'Zusammenführen':l?'Nur Text übernehmen':'Nur MIDI übernehmen'}
+async function search(){const q=$('n-q').value.trim();if(!q)return $('n-q').focus();const run=++net.run,local=net.local;Object.assign(net,{l:[],m:[],li:-1,mi:local?-2:-1,lerr:'',merr:''});$('n-info').textContent='Sucht …';$('n-go').disabled=true;$('n-fit').hidden=true;
+  const [l,m]=await Promise.allSettled([ONLINE.lyrics(q),ONLINE.midis(q)]);if(run!==net.run)return;$('n-go').disabled=false;
+  net.l=l.value||[];net.m=m.value||[];if(l.reason)net.lerr='LRCLIB '+l.reason.message+'.';if(m.reason)net.merr='BitMidi '+m.reason.message+'.';$('n-info').textContent='Wähle einen Text und eine MIDI-Datei. Am besten passen beide zur selben Aufnahme.';netShow()}
+const replace=(d,note,msg)=>{const old=read();fill(d);info(note);if(old.text.trim()&&msg)toast(msg,()=>{fill(old);info('');$('n-fit').hidden=true})};
+function fuse(voice,from,msg){const r=mergeSong(net.midi,net.lines,voice,from),x=net.li>=0?net.l[net.li]:{};
+  replace({text:r.text,mel:r.mel,...net.meta},'Silben und Akkorde sind geschätzt. Beginnt der Text an der falschen Stelle, ändere Spur oder Einsatz. Einzelne Silben kannst du unter „Noten für Keyboard“ verschieben.',msg);
+  $('n-voice').innerHTML=net.midi.voices.map((v,i)=>`<option value="${v.v}">${esc(v.name||'Spur '+(i+1))} · ${v.n} Töne</option>`).join('');$('n-voice').value=r.voice;
+  $('n-from').innerHTML=r.starts.map(s=>`<option value="${s.j}">${clock(s.t)}, Ton ${s.j+1}</option>`).join('');$('n-from').value=r.from;$('n-fit').hidden=false}
+async function take2(){const l=net.li>=0?net.l[net.li]:null,run=net.run;$('n-use').disabled=true;$('n-fit').hidden=true;
+  try{let mid=null,src='';if(net.mi===-2)mid=net.local.res;else if(net.mi>=0){const x=net.m[net.mi];src=x.page;if(!x.res){$('n-info').textContent='Lädt die MIDI-Datei …';let b;try{b=await ONLINE.midi(x)}catch(e){throw Error('BitMidi '+e.message+'.')}x.res=await importFile(new File([b],x.name+'.mid'))}mid=x.res}
+    if(run!==net.run)return;$('n-info').textContent='';const base={capo:0,tune:0,src,title:l?.title||mid?.title||'',artist:l?.artist||mid?.artist||''};
+    if(l&&mid){net.midi=mid.midi;net.lines=lyricLines(l.synced,l.plain);net.meta=base;fuse(undefined,undefined,'Text ersetzt.')}
+    else if(l)replace({...base,text:lyricLines(l.synced,l.plain).map(x=>(x.gap?'\n':'')+x.text).join('\n'),mel:''},'Das ist nur der Text. Akkorde und Noten kommen dazu, wenn du auch eine MIDI-Datei wählst.','Text ersetzt.');
+    else replace({...mid,...base},mid.note,'Text ersetzt.')}
+  catch(e){if(run===net.run)$('n-info').textContent=e.message||'Das hat nicht geklappt.'}finally{$('n-use').disabled=false}}
+$('n-go').onclick=search;$('n-q').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();search()}};$('n-use').onclick=take2;
+$('n-res').onclick=e=>{const b=e.target.closest('.hit');if(!b)return;const k=b.dataset.k==='l'?'li':'mi',i=+b.dataset.i;net[k]=net[k]===i?-1:i;netShow()};
+const refit=f=>{try{fuse(+$('n-voice').value,f)}catch(e){$('n-info').textContent=e.message}};$('n-voice').onchange=()=>refit();$('n-from').onchange=()=>refit(+$('n-from').value);
 
 const toast=(t,u,l='Rückgängig')=>{$('t-text').textContent=t;undo=u;$('undo').hidden=!u;$('undo').textContent=l;$('toast').hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').hidden=true,6000)};
 const keep=()=>ls.set('songs',own);
@@ -1056,7 +1178,7 @@ const newId=()=>'eigen-'+Date.now().toString(36)+Math.random().toString(36).slic
 // Import: eine Datei öffnet den Editor zum Prüfen, mehrere werden gleich gespeichert
 async function take(files){files=[...files];if(!files.length)return;if(!editing)edit(null);const ok=[],bad=[];
   for(const f of files)try{const r=await importFile(f);if(!chordsOf(parseSong(r.text)).length&&!r.text.trim())throw Error('Die Datei ist leer.');ok.push(r)}catch(e){bad.push(f.name+': '+(e.message||'nicht lesbar'))}
-  if(files.length===1){if(ok[0]){const old=read();fill({...ok[0],src:''});info(ok[0].note);if(old.text.trim())toast('Text ersetzt.',()=>{fill(old);info('')})}else info(bad[0])}
+  if(files.length===1){if(ok[0]){const old=read();fill({...ok[0],src:''});info(ok[0].note);if(ok[0].midi&&!inClaude){net.local={name:files[0].name,res:ok[0]};net.mi=-2;netShow();if(!$('n-q').value)$('n-q').value=[ok[0].artist,ok[0].title].filter(Boolean).join(' ').replace(/[-_]+/g,' ');$('n-fit').hidden=true;$('n-use').hidden=net.li<0}if(old.text.trim())toast('Text ersetzt.',()=>{fill(old);info('')})}else info(bad[0])}
   else{for(const r of ok)save({...r,id:newId()});tab='own';list();info(bad.join(' '));if(!bad.length){editing=null;go(own[0].id)}toast(`${ok.length} von ${files.length} Liedern importiert.${ok.some(r=>r.note)?' Geschätzte Akkorde bitte prüfen.':''}`)}}
 $('pickfile').onclick=()=>$('file').click();$('file').onchange=async e=>{await take(e.target.files);e.target.value=''};
 const hasFile=e=>[...e.dataTransfer?.types||[]].includes('Files');
