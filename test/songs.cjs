@@ -2,8 +2,11 @@
 const fs=require('fs'),path=require('path'),vm=require('vm');
 const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
 const code=['engine','glyphs','score','songs'].map(id=>{const m=html.match(new RegExp(`<script id="${id}">([\\s\\S]*?)</script>`));if(!m)throw Error('Skript fehlt: '+id);return m[1]}).join('\n');
-const {FREE,parseMel,parseSong,chordsOf,versions,keyVersions,name,easy,cost,BARRE}=vm.runInNewContext(code+';({FREE,parseMel,parseSong,chordsOf,versions,keyVersions,name,easy,cost,BARRE})');
+const {FREE,parseMel,parseSong,chordsOf,versions,keyVersions,name,easy,cost,BARRE,parseChord}=vm.runInNewContext(code+';({FREE,parseMel,parseSong,chordsOf,versions,keyVersions,name,easy,cost,BARRE,parseChord})');
 let failed=0;
+for(const [text,ok] of [['Hmm',false],['Hmmm',false],['Hm',true],['Cmmaj7',true],['F#m7',true]])if(!!parseChord(text)!==ok){failed++;console.log(`${text} falsch gelesen`)}
+if(chordsOf(parseSong('[C]Hallo\nHmm\n[G]Welt')).length!==2){failed++;console.log('Textzeile „Hmm“ wird als Akkord gelesen')}
+const wrong=failed;failed=0;
 for(const s of FREE){
   const errors=[],chords=chordsOf(parseSong(s.text)),m=parseMel(s.mel),full=m.m[0]*8/m.m[1],known=new Set(chords.map(c=>name(c)));
   m.bars.forEach((b,i)=>{
@@ -19,4 +22,4 @@ for(const s of FREE){
   if(errors.length){failed++;console.log(s.title+': '+errors.join('; '))}
 }
 console.log(`${FREE.length-failed} von ${FREE.length} Liedern in Ordnung`);
-process.exit(failed?1:0);
+process.exit(failed||wrong?1:0);

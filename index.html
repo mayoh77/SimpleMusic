@@ -143,7 +143,7 @@ const PC={C:0,D:2,E:4,F:5,G:7,A:9,B:11,H:11};
 const CHORD=/^([A-H])([#b]?)((?:maj|min|dim|aug|sus|add|m|M|\+|°|\d|[#b]\d|\(|\))*)(?:\/([A-H])([#b]?))?$/;
 const mod=n=>((n%12)+12)%12;
 const pc=(l,a)=>mod(PC[l]+(a==='#'?1:a==='b'?-1:0));
-function parseChord(s,ger){const m=CHORD.exec(s);if(!m)return null;if(ger){if(m[1]==='B'&&!m[2])m[2]='b';if(m[4]==='B'&&!m[5])m[5]='b'}
+function parseChord(s,ger){const m=CHORD.exec(s);/* „Hmm“ ist gesungen, Cmmaj7 dagegen ein Akkord */if(!m||/mm(?!aj)/.test(m[3]))return null;if(ger){if(m[1]==='B'&&!m[2])m[2]='b';if(m[4]==='B'&&!m[5])m[5]='b'}
   let q=m[3].replace(/^min/,'m').replace(/^M(?=\d)/,'maj').replace('°','dim').replace(/^\+$/,'aug').replace(/[()]/g,'');
   if(q==='M')q='';if(q==='sus')q='sus4';
   return{r:pc(m[1],m[2]),q,b:m[4]?pc(m[4],m[5]):null}}
