@@ -1728,12 +1728,24 @@ const drive=(()=>{
     $('c-text').textContent=running?'Wird abgeglichen …':err||(!st.joined?'Melde dich auf jedem Gerät mit demselben Google-Konto an. Dann siehst du überall dieselben Lieder.':(st.mail?`Angemeldet als ${st.mail}.`:'Angemeldet.')+(st.last?` Zuletzt abgeglichen ${when(st.last)}.`:''));
     $('c-hint').textContent=st.joined?'Nach dem Abmelden bleiben die Lieder auf diesem Gerät und im Google Drive erhalten.':'Die Lieder liegen in einem eigenen Bereich deines Google Drive. Andere Dateien kann die App nicht sehen.';
     $('c-go').textContent=st.joined?'Jetzt abgleichen':'Mit Google anmelden';$('c-go').disabled=!!running;$('c-off').hidden=!st.joined;note()}
-  // Muss aus einem Klick heraus laufen, sonst blockt der Browser das Google-Fenster
-  async function login(){await load();const r=await new Promise((ok,no)=>google.accounts.oauth2.initTokenClient({client_id:GOOGLE_ID,scope:SCOPE,prompt:st.joined?'':'select_account',...(st.mail?{login_hint:st.mail}:{}),callback:ok,
-      error_callback:e=>no(Error(e.type==='popup_failed_to_open'?'Der Browser hat das Google-Fenster blockiert. Bitte erlaube Pop-ups für diese Seite.':'Die Anmeldung wurde abgebrochen.'))}).requestAccessToken());
-    if(r.error)throw Error(r.error==='access_denied'?'Google hat den Zugriff nicht erlaubt.':'Die Anmeldung hat nicht geklappt.');
-    if(!google.accounts.oauth2.hasGrantedAllScopes(r,SCOPE))throw Error('Bitte setze bei Google das Häkchen für den Zugriff auf Google Drive.');
-    put({token:r.access_token,until:Date.now()+r.expires_in*1000,...(st.joined?{}:{joined:1,first:1})})}
+  const accept=(token,sec,scope)=>{if(!String(scope).split(' ').includes(SCOPE))throw Error('Bitte setze bei Google das Häkchen für den Zugriff auf Google Drive.');
+    put({token,until:Date.now()+sec*1000,...(st.joined?{}:{joined:1,first:1})})};
+  const refused=e=>Error(e==='access_denied'?'Google hat den Zugriff nicht erlaubt.':`Die Anmeldung hat nicht geklappt (${e}).`);
+  // Das Fenster muss direkt aus dem Klick heraus aufgehen, deshalb nur warten, wenn das Google-Skript noch fehlt.
+  // Geht es trotzdem nicht auf, meldet sich die Person auf der ganzen Seite an. true heißt: Seite wird verlassen
+  async function login(){if(!window.google?.accounts?.oauth2)try{await load()}catch{return leave()}
+    const r=await new Promise((ok,no)=>google.accounts.oauth2.initTokenClient({client_id:GOOGLE_ID,scope:SCOPE,prompt:st.joined?'':'select_account',...(st.mail?{login_hint:st.mail}:{}),callback:ok,
+      error_callback:e=>e.type==='popup_failed_to_open'?ok(null):no(Error('Das Google-Fenster wurde geschlossen, bevor die Anmeldung fertig war.'))}).requestAccessToken());
+    if(!r)return leave();if(r.error)throw refused(r.error);accept(r.access_token,r.expires_in,r.scope)}
+  function leave(){if(editing)throw Error('Bitte speichere zuerst dein Lied und melde dich dann an.');
+    const state=[...crypto.getRandomValues(new Uint8Array(16))].map(x=>x.toString(16).padStart(2,'0')).join('');sessionStorage.setItem('sm-login',JSON.stringify({state,hash:location.hash}));
+    location.assign('https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:GOOGLE_ID,redirect_uri:location.origin+location.pathname.replace(/index\.html$/,''),response_type:'token',scope:SCOPE,state,...(st.joined?{}:{prompt:'select_account'}),...(st.mail?{login_hint:st.mail}:{})}));return true}
+  // Rückkehr von Google: Zugriff aus der Adresse nehmen und die Adresse sofort säubern
+  function comeBack(){const q=new URLSearchParams(location.hash.slice(1));if(!q.has('state')||!(q.has('access_token')||q.has('error')))return false;
+    let was=null;try{was=JSON.parse(sessionStorage.getItem('sm-login'));sessionStorage.removeItem('sm-login')}catch{}
+    history.replaceState(null,'',location.pathname+location.search+(was?.hash||''));if(!was||was.state!==q.get('state'))return false;
+    try{if(q.has('error'))throw refused(q.get('error'));accept(q.get('access_token'),+q.get('expires_in')||3600,q.get('scope'))}catch(e){err=e.message}return true}
+  let back=false;
   async function call(path,opt={}){let r;try{r=await fetch(API+path,{...opt,headers:{...opt.headers,Authorization:'Bearer '+st.token}})}catch{throw Error('Keine Verbindung zu Google Drive.')}
     if(r.ok)return r;if(r.status===401){put({token:'',until:0});throw Error('Die Anmeldung ist abgelaufen. Tippe auf „Jetzt abgleichen“.')}
     const t=await r.text();throw Error(/accessNotConfigured|SERVICE_DISABLED/.test(t)?'Die Google Drive API ist im Google-Projekt noch nicht eingeschaltet.':`Google Drive antwortet nicht richtig (${r.status}).`)}
@@ -1756,14 +1768,15 @@ const drive=(()=>{
   // Läuft schon ein Abgleich, folgt danach noch einer mit den neuen Änderungen
   function sync(){if(!usable||!st.joined||!live())return draw();if(running){again=true;return running}
     err='';running=(async()=>{try{do{again=false;await round()}while(again&&live())}catch(e){err=e.message}finally{running=null;draw()}})();draw();return running}
-  async function tap(){try{if(!live())await login()}catch(e){err=e.message;draw();if(!$('c-box').open)toast(err);return}
-    await sync();if(!$('c-box').open)toast(err||'Alle Lieder sind abgeglichen.')}
+  const report=()=>{if(!$('c-box').open)toast(err||'Alle Lieder sind abgeglichen.')};
+  async function tap(){err='';draw();if(!live()){$('c-text').textContent='Warte auf die Anmeldung bei Google …';try{if(await login())return}catch(e){err=e.message;draw();return report()}}
+    await sync();report()}
   if(usable){$('cloud').onclick=()=>st.joined&&(!live()||err)?tap():(draw(),load().catch(()=>{}),$('c-box').showModal());$('c-go').onclick=tap;$('c-close').onclick=()=>$('c-box').close();
     $('c-off').onclick=()=>{clearTimeout(timer);st={};err='';put({});$('c-box').close()};
     addEventListener('online',sync);document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
     // Ein zweiter Tab derselben Seite: dessen Stand übernehmen, statt ihn später zu überschreiben
     addEventListener('storage',e=>{if(e.key==='sm-drive'){st=ls.get('drive',{});draw()}else if(e.key==='sm-songs'&&st.joined){gone={...gone,...ls.get('gone',{})};own=mergeState({songs:own,gone},{songs:ls.get('songs',[])}).songs;refresh()}})}
-  return{on:()=>usable&&!!st.joined,soon(){if(!usable||!st.joined)return;clearTimeout(timer);timer=setTimeout(sync,1500)},start(){if(!usable)return;draw();if(st.joined){load().catch(()=>{});sync()}}}})();
+  return{on:()=>usable&&!!st.joined,soon(){if(!usable||!st.joined)return;clearTimeout(timer);timer=setTimeout(sync,1500)},back(){back=usable&&comeBack()},start(){if(!usable)return;draw();if(back&&err)return report();if(st.joined){load().catch(()=>{});const s=sync();if(back)s?.then(report)}}}})();
 note();
 async function connect(){try{const db=await window.claude?.use?.('db'),user=await window.claude?.use?.('user'),id=user&&await user.id();if(!db||!id)return;
   const c=db.collection('data/users/'+id);
@@ -1772,7 +1785,7 @@ async function connect(){try{const db=await window.claude?.use?.('db'),user=awai
     const pd=sn.docs.find(d=>d.id==='prefs')?.data();if(my.wait){if(first)pushMy()}else if(pd&&pd.at!==my.at){my={fav:[...pd.fav||[]],known:[...pd.known||[]],at:pd.at};ls.set('my',my);chips();if(cur&&!editing)show()}
     list();const h=location.hash.slice(1);if(!editing){if(h&&h!==cur&&find(h))open(h);else if(cur&&find(cur)?.mine)open(cur,true)}},()=>{col=null;note()})}catch{}}
 
-function start(d){const h=location.hash.slice(1);list();
+function start(d){drive.back();const h=location.hash.slice(1);list();
   if(h&&find(h))open(h);else if(matchMedia('(min-width:801px)').matches)open(free[0].id);
   if(d?.edit){edit(d.edit==='neu'?null:find(d.edit)||null);editing=d.edit;fill(d.f)}else if(d?.cur&&d.cur===cur){mode=d.mode;pick=Math.min(d.pick,(isKey()?kv:vers).length-1);show()}
   connect();drive.start()}

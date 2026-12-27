@@ -39,7 +39,7 @@ Die App hat keinen Server. Nach der Anmeldung legt sie die eigenen Lieder als `s
 
 Google gibt einer Seite ohne Server nur für etwa eine Stunde Zugriff. In dieser Zeit gleicht die App von selbst ab, danach reicht ein Tipp auf „Jetzt abgleichen“.
 
-Nötig ist eine OAuth-Client-ID vom Typ „Webanwendung“ mit eingeschalteter Google Drive API und der Adresse der Seite als autorisierter JavaScript-Quelle. Sie steht als `GOOGLE_ID` im Skript `sync` und ist nicht geheim. Einen Clientschlüssel braucht die App nicht, er gehört auch nicht ins Repository. Ist `GOOGLE_ID` leer, ist der Abgleich ausgeblendet.
+Nötig ist eine OAuth-Client-ID vom Typ „Webanwendung“ mit eingeschalteter Google Drive API und der Adresse der Seite als autorisierter JavaScript-Quelle. Die Anmeldung läuft in einem Fenster. Blockiert der Browser es, wechselt die ganze Seite zu Google und zurück; dafür muss die volle Adresse (`https://mayoh77.github.io/SimpleMusic/`) als autorisierte Weiterleitungs-URI eingetragen sein. Sie steht als `GOOGLE_ID` im Skript `sync` und ist nicht geheim. Einen Clientschlüssel braucht die App nicht, er gehört auch nicht ins Repository. Ist `GOOGLE_ID` leer, ist der Abgleich ausgeblendet.
 
 ## Noten-PDF
 
