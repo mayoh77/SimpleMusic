@@ -84,6 +84,7 @@ option{background:var(--bg);color:var(--text)}
 #edit h2{font:800 30px/34px var(--dot);text-transform:uppercase}
 #drop{border:1px dashed var(--text2);border-radius:16px;padding:16px;margin:16px 0 4px}
 #drop.over,body.over #drop{background:var(--raised)}
+#s-box .row{margin-top:12px}#s-bar{display:block;width:100%;height:6px;margin-top:12px;appearance:none;border:0;border-radius:3px;overflow:hidden;background:var(--off)}#s-bar::-webkit-progress-bar{background:var(--off)}#s-bar::-webkit-progress-value{background:var(--text)}#s-bar::-moz-progress-bar{background:var(--text)}
 #drop p{margin:10px 0 0;color:var(--text2);font-size:14px;line-height:20px}
 details{margin:8px 0;color:var(--text2);font-size:14px;line-height:20px}summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;color:var(--text)}summary::before{content:"+";font:16px var(--mono)}details[open] summary::before{content:"−"}details ol{margin:0 0 8px;padding-left:20px}
 #edit label{display:block;margin:20px 0 0}
@@ -121,12 +122,14 @@ details{margin:8px 0;color:var(--text2);font-size:14px;line-height:20px}summary{
 <div class="step"><button id="slow" aria-label="Langsamer">−</button><span class="label" id="tempo" aria-live="polite"></span><button id="fast" aria-label="Schneller">+</button></div></div></div>
 <form id="edit" class="in" hidden>
 <h2 id="e-head"></h2>
-<div id="drop"><button type="button" id="pickfile" class="btn">Datei wählen</button><input type="file" id="file" multiple hidden accept=".mid,.midi,.kar,.musicxml,.mxl,.xml,.pdf,.cho,.crd,.chopro,.chordpro,.pro,.txt,audio/midi,text/plain"><p>Noten als PDF, MIDI oder MusicXML, dazu ChordPro und Text. Du kannst Dateien auch hierher ziehen oder den Liedtext unten einfügen.</p></div>
+<div id="drop"><button type="button" id="pickfile" class="btn">Datei wählen</button><input type="file" id="file" multiple hidden accept=".mid,.midi,.kar,.musicxml,.mxl,.xml,.pdf,.cho,.crd,.chopro,.chordpro,.pro,.txt,audio/midi,text/plain,image/*"><p>Noten als PDF, Foto, MIDI oder MusicXML, dazu ChordPro und Text. Mehrere Fotos auf einmal werden zu einem Lied. Du kannst Dateien auch hierher ziehen oder den Liedtext unten einfügen.</p>
+<div id="s-box" hidden><p id="s-text" role="status"></p><progress id="s-bar" max="1" value="0" aria-label="Fortschritt"></progress><div class="row"><button type="button" id="s-ok" class="btn fill">Laden und lesen</button><button type="button" id="s-no" class="btn">Abbrechen</button></div></div></div>
 <section id="net"><label class="label" for="n-q">Online suchen</label><div class="row" id="n-row"><input id="n-q" type="search" maxlength="120" placeholder="Interpret und Titel" autocomplete="off" enterkeyhint="search"><button type="button" id="n-go" class="btn">Suchen</button></div>
 <p class="hint" id="n-info" role="status"></p>
 <div id="n-res" class="two" hidden><div><h3 class="label">Liedtext</h3><div id="n-l"></div></div><div><h3 class="label">MIDI</h3><div id="n-m"></div></div></div>
 <button type="button" id="n-use" class="btn fill" hidden></button>
 <div id="n-fit" class="two" hidden><div><label class="label" for="n-voice">Melodiespur</label><select id="n-voice"></select></div><div><label class="label" for="n-from">Text beginnt bei</label><select id="n-from"></select></div></div></section>
+<details><summary>Noten fotografieren</summary><ol><li>Lege das Blatt flach hin und sorge für gleichmäßiges Licht.</li><li>Fotografiere von oben, eine Seite pro Foto, sodass die Seite das Bild ausfüllt.</li><li>Wähle alle Seiten zusammen aus. Sie werden nach Dateinamen sortiert.</li></ol><p>Gedruckte Noten gehen gut, handgeschriebene kaum. Das Lesen dauert je nach Gerät etwa eine Minute pro Seite. Die Bilder bleiben auf deinem Gerät.</p><p>Uses homr (<a href="https://github.com/liebharc/homr" target="_blank" rel="noopener">https://github.com/liebharc/homr</a>), licensed under AGPL-3.0.</p></details>
 <details><summary>Von einer Webseite übernehmen</summary><ol><li>Öffne das Lied im Browser, zum Beispiel bei Ultimate Guitar.</li><li>Markiere Text und Akkorde und kopiere sie.</li><li>Füge alles unten ein. Titel, Interpret, Kapodaster und Stimmung liest die App heraus, Tabulaturen und Seitentext lässt sie weg.</li></ol><p>Das ist für deinen eigenen Gebrauch gedacht. Direkt über den Link laden geht nicht, weil Ultimate Guitar das automatische Auslesen verbietet.</p></details>
 <p id="e-note" class="hint" role="status" hidden></p>
 <div class="two"><div><label class="label" for="e-title">Titel</label><input id="e-title" required maxlength="120"></div><div><label class="label" for="e-artist">Interpret</label><input id="e-artist" maxlength="120"></div></div>
@@ -329,14 +332,17 @@ function cleanText(raw){let rows=raw.replace(/\r\n?/g,'\n').replace(/\u00a0/g,' 
   const full=t.filter(x=>x.trim()).length,odd=t.filter((x,i)=>i%2&&!x.trim()).length;if(full>8&&odd>=Math.floor(t.length/2)*.95)t=t.filter((x,i)=>i%2===0);
   out.text=t.join('\n').replace(/\n{3,}/g,'\n\n').trim().replace(/^[ \t]+$/gm,'');out.text=/^\s/.test(t.find(x=>x.trim())||'')?t.join('\n').replace(/\n{3,}/g,'\n\n').replace(/^\n+|\s+$/g,''):out.text;out.web=web;return out}
 
-async function importFile(file){if(file.size>8e6)throw Error('Die Datei ist zu groß.');
-  const buf=await file.arrayBuffer(),base=file.name.replace(/\.[^.]+$/,'').replace(/_/g,' '),h=new Uint8Array(buf.slice(0,4)),sig=String.fromCharCode(...h);
+// file: eine Datei oder mehrere Fotos, die zusammen ein Lied sind. ui zeigt den Fortschritt beim Lesen von Bildern
+async function importFile(file,ui){const pics=Array.isArray(file)?file:isImage(file)?[file]:null;if(pics)file=pics[0];
+  if((pics||[file]).some(f=>f.size>(pics||/\.pdf$/i.test(f.name)?4e7:8e6)))throw Error('Die Datei ist zu groß.');
+  const buf=pics?new ArrayBuffer(0):await file.arrayBuffer(),base=file.name.replace(/\.[^.]+$/,'').replace(/_/g,' '),h=new Uint8Array(buf.slice(0,4)),sig=String.fromCharCode(...h);
   // Rohdaten hängen zum Zusammenführen am Ergebnis, werden aber nicht gespeichert
   const done=r=>{const m={...r,score:{...r.score}},x=conv(r);return Object.defineProperty(x,'midi',{value:m})},conv=r=>{if(!r.score.harm?.length&&r.score.notes.length)r.score.harm=detect(r.score.notes,r.score.bars,r.score.end);return{title:r.title||base,artist:r.artist||'',text:scoreText(r.score),mel:melodyOf(r.score,r.hint),capo:0,tune:0,note:r.note||(r.guess?'Die Akkorde sind aus den Noten geschätzt. Hör sie dir gegen und ändere, was nicht passt.':'')}};
+  if(pics){if(!ui)throw Error('Bilder gehen hier nicht.');const r=await readScan(async()=>{const P=[];for(const f of pics.slice(0,SCAN_MAX))P.push(await photoPage(f));return P},pics.length,ui),x=done(r);if(!r.title&&/^(img|dsc|pxl|image|foto|scan|photo|whatsapp|screenshot|bild)?[^a-zäöü]*$/i.test(base))x.title='';return x}
   if(sig==='MThd'||sig==='RIFF')return done(readMidi(buf));
   if(sig.startsWith('PK'))return done(readXml(await unzipXml(buf)));
-  if(sig.startsWith('%PDF'))return done(await readPdf(buf));
-  const s=decodeText(new Uint8Array(buf));if(s.includes('\0'))throw Error('Dieses Format kennt die App nicht. Es gehen PDF, MIDI, MusicXML, ChordPro und Text.');
+  if(sig.startsWith('%PDF'))return done(await readPdf(buf,ui));
+  const s=decodeText(new Uint8Array(buf));if(s.includes('\0'))throw Error('Dieses Format kennt die App nicht. Es gehen PDF, Fotos, MIDI, MusicXML, ChordPro und Text.');
   if(/<score-partwise/.test(s))return done(readXml(s));
   const c=cleanText(s);return{title:c.title||base,artist:c.artist,text:c.text,mel:'',capo:c.capo||0,tune:c.tune||0,note:''}}
 </script>
@@ -766,7 +772,7 @@ function pdfBars(q,state){const {sp}=q;
       const sums=q.ss.map((_,k)=>E.filter(e=>e.k===k).reduce((a,e)=>a+e.d,0)),good=sums.map(s=>Math.abs(s-full)<1e-3);
       if(good.some(Boolean)){q.ss.forEach((_,k)=>{if(good[k]){let t=0;for(const e of E.filter(e=>e.k===k)){e.t=t;t+=e.d}}});for(const c of cols){const g=c.e.find(e=>good[e.k]);if(g){c.t=g.t;for(const e of c.e)if(!good[e.k])e.t=g.t}}bar.len=full;ok=good.every((g,k)=>g||!sums[k])}}
     bar.even=q.ss.every((_,k)=>{const m=E.filter(e=>e.k===k);return!m.length||Math.abs(Math.max(...m.map(e=>e.t+e.d))-bar.len)<1e-3});bar.ok=ok;bar.full=full;bar.E=E;bar.cols=cols;
-    bar.at=x=>{if(!cols.length)return Math.max(0,Math.round((x-bar.a)/(bar.b-bar.a)*bar.time[0]))*4/bar.time[1];const c=cols.reduce((a,b)=>Math.abs(b.x-x)<Math.abs(a.x-x)?b:a);if(Math.abs(c.x-x)<2.6*sp)return c.t;const n=cols.findIndex(c=>c.x>x);if(n===0)return 0;const l=cols.at(n-1),r=n<0?{x:bar.b,t:bar.len}:cols[n],u=4/bar.time[1];return Math.min(bar.len-u,Math.round((l.t+(r.t-l.t)*(x-l.x)/(r.x-l.x))/u)*u)}})}
+    bar.at=x=>{if(!cols.length)return Math.max(0,Math.round((x-bar.a)/(bar.b-bar.a)*bar.time[0]))*4/bar.time[1];const c=cols.reduce((a,b)=>Math.abs(b.x-x)<Math.abs(a.x-x)?b:a);if(Math.abs(c.x-x)<2.6*sp)return c.t;const n=cols.findIndex(c=>c.x>x);if(n===0)return 0;const l=n<0?cols.at(-1):cols[n-1],r=n<0?{x:bar.b,t:bar.len}:cols[n],u=4/bar.time[1];return Math.min(bar.len-u,Math.round((l.t+(r.t-l.t)*(x-l.x)/(r.x-l.x))/u)*u)}})}
 
 // Text rund um eine Akkolade: Akkorde, Liedtext, Klammern und Sprünge
 function pdfText(q,W){const {sp}=q,barAt=x=>q.bars.find(b=>x<b.b)||q.bars.at(-1),isC=w=>!w.it&&/^[A-H]/.test(w.t)&&parseChord(w.t.replace(/[()]/g,''));
@@ -781,12 +787,14 @@ function pdfText(q,W){const {sp}=q,barAt=x=>q.bars.find(b=>x<b.b)||q.bars.at(-1)
       if(b){const n=new Set;for(const m of w.t.matchAll(/(\d)[-–](\d)|\d/g)){if(m[1])for(let i=+m[1];i<=+m[2];i++)n.add(i);else n.add(+m[0])}b.volta=new Set([...(b.volta||[]),...n]);w.used=1}}
   // Sprungangaben
   const L=[];for(const w of W.filter(w=>w.y<Math.min(q.ceil,q.top+22*sp)&&w.y>Math.max(q.floor+(q.floor>-1e8?2*sp:0),q.bot-7*sp)).sort((a,b)=>a.x-b.x)){const l=L.find(l=>Math.abs(l.y-w.y)<.3*w.s&&w.x-l.x1<2.6*w.s&&w.x>=l.x);if(l){l.t+=' '+w.t;l.x1=w.x1}else L.push({t:w.t,x:w.x,x1:w.x1,y:w.y,s:w.s})}
+  // „D.S. (…)“ und „al Coda“ können auf zwei Zeilen stehen
+  for(const l of L)if(/^\(?(al|to the) coda\)?$/i.test(l.t)){const o=L.find(o=>o!==l&&/\b(D\. ?S|D\. ?C|dal segno|da capo)/i.test(o.t)&&!/coda|fine/i.test(o.t)&&Math.abs(o.y-l.y)<2.2*l.s&&l.x<o.x1+2*sp&&l.x1>o.x-2*sp);if(o){o.t+=' '+l.t;l.t=''}}
   for(const l of L){const e=barAt(l.x1-sp),t=l.t;let m;
-    if(m=/\b(D\. ?S\.?|D\. ?C\.?|dal segno|da capo)/i.exec(t)){(e||{}).jump={to:/s/i.test(m[1].replace(/dal? /i,'')[m[1].length>5?0:2]||m[1])&&!/^d\. ?c|capo/i.test(m[1])?'segno':'top',end:/coda/i.test(t)?'coda':/fine/i.test(t)?'fine':''};l.j=1}
+    if(m=/\b(D\. ?S\.?|D\. ?C\.?|dal segno|da capo)/i.exec(t)){(e||{}).jump={to:/s/i.test(m[1])?'segno':'top',end:/coda/i.test(t)?'coda':/fine/i.test(t)?'fine':/fade/i.test(t)?'fade':''};l.j=1;if(e?.jump?.to==='segno'&&q.marks.some(o=>o.k==='segno2'&&Math.abs(o.x-l.x1)<12*sp&&Math.abs(o.cy-l.y)<5*sp))e.jump.to='segno2'}
     else if(/\bto coda\b|\bal coda\b/i.test(t)){e.toCoda=true;l.j=1}else if(/^coda\b/i.test(t)){barAt(l.x+sp).coda=true;l.j=1}
     else if(/^fine\b/i.test(t))e.fine=true;if(/repeat (and|&|till|to) fade/i.test(t))e.fade=true}
-  for(const o of q.marks){const by=L.some(l=>Math.abs(l.y-o.cy)<2.2*sp&&/^(d\.|dal|al\b|to\b)/i.test(l.t)&&o.x>l.x-sp&&o.x<l.x1+4*sp);if(by)continue;const b=q.bars.reduce((a,b)=>Math.abs(b.left-o.x)<Math.abs(a.left-o.x)?b:a);
-    if(o.k==='segno')b.segno=true;else if(!q.bars.some(b=>b.toCoda&&Math.abs(b.b-o.x)<5*sp))b.coda=true}
+  for(const o of q.marks){const by=L.some(l=>Math.abs(l.y-o.cy)<2.2*sp&&/^(d\.|dal|al\b|to\b)/i.test(l.t)&&o.x>l.x-sp&&o.x<l.x1+4*sp)||q.scan&&/^segno/.test(o.k)&&q.bars.some(b=>b.jump&&o.x>b.a&&b.b-o.x<6*sp);if(by)continue;const b=q.bars.reduce((a,b)=>Math.abs(b.left-o.x)<Math.abs(a.left-o.x)?b:a);
+    if(/^segno/.test(o.k))b[o.k]=true;else if(!q.bars.some(b=>b.toCoda&&Math.abs(b.b-o.x)<5*sp))b.coda=true}
   // Liedtext unter jedem System
   // Manche Programme zeichnen den Trennstrich als Linie
   const dash=q.hl.filter(l=>l.x1-l.x0>.25*sp&&l.x1-l.x0<1.6*sp&&l.w<.35*sp&&l.y<q.top);
@@ -814,20 +822,27 @@ function pdfOrder(B){const out=[],pass=new Map,lim=1500;let i=0,cur=0,jumped='',
     if(b.rr){const [a,e]=sect(cur),M=max||(b.fade?3:Math.max(2,rows(a,i+1)));if(p<M&&!(jumped&&jumped!=='coda-done'&&!max)){pass.set(cur,p+1);i=cur;back=true;continue}if(!max){cur=i+1;if(!B[cur]?.rl)pass.set(cur,1)}}
     if(b.fine&&jumped==='fine')break;
     if(b.toCoda&&jumped==='coda'){const c=B.findIndex((x,k)=>x.coda&&k>i);if(c>0){jumped='coda-done';i=c;cur=c;if(!B[c].rl)pass.set(c,1);continue}}
-    if(b.jump&&!jumped){jumped=b.jump.end||'done';const s=b.jump.to==='segno'?B.findIndex(x=>x.segno):0;i=Math.max(0,s);if(!B[i].rl){cur=0;for(let k=0;k<=i;k++)if(B[k].rl)cur=k;pass.set(cur,(pass.get(cur)||1)+1);back=true}continue}
+    if(jumped==='fade'&&(b.jump||b.toCoda))break;
+    if(b.jump&&(!jumped||jumped==='coda-done'&&b.jump.end==='fade')){jumped=b.jump.end||'done';const S=B.flatMap((x,i)=>x.segno||x.segno2?[i]:[]),s=b.jump.to==='segno'?S[0]??0:b.jump.to==='segno2'?S.at(-1)??0:0;i=Math.max(0,s);if(!B[i].rl){cur=0;for(let k=0;k<=i;k++)if(B[k].rl)cur=k;pass.set(cur,(pass.get(cur)||1)+1);back=true}continue}
     i++}
   return out}
 
-async function readPdf(buf){const lib=await loadPdf();let doc;
+async function readPdf(buf,ui){const lib=await loadPdf();let doc;
   try{doc=await lib.getDocument({data:new Uint8Array(buf),isEvalSupported:false,disableFontFace:true,useSystemFonts:false,stopAtErrors:false,verbosity:0}).promise}catch(e){throw Error(e?.name==='PasswordException'?'Das PDF ist mit einem Passwort geschützt.':'Dieses PDF lässt sich nicht lesen.')}
   try{const P=[],n=Math.min(doc.numPages,40);let images=0,letters=0;for(let i=1;i<=n;i++){const pg=await pdfPage(await doc.getPage(i),lib);images+=pg.images;letters+=pg.chars.length;P.push(pdfSystems(pg,i-1))}
-    const meta=(await doc.getMetadata().catch(()=>null))?.info||{};return pdfScore(P,meta,{images,letters})}finally{doc.destroy()}}
+    const meta=(await doc.getMetadata().catch(()=>null))?.info||{};
+    // Scan: Seiten als Bild zeichnen und wie ein Foto lesen
+    if(images&&!P.some(p=>p.sys.some(q=>q.heads.length))){if(!ui)throw Error('Dieses PDF ist ein Scan oder Foto.');return await readScan(async()=>{const I=[];for(let i=1;i<=Math.min(n,SCAN_MAX);i++)I.push(await pdfImage(await doc.getPage(i)));return I},n,ui,meta)}
+    return pdfScore(P,meta)}finally{doc.destroy()}}
 
-function pdfScore(P,meta,{images,letters}){const Q=P.flatMap(p=>p.sys);
-  if(!Q.length)throw Error(images&&letters<200?'Dieses PDF ist ein Scan oder Foto. Die App liest nur PDFs aus Notenprogrammen.':'In diesem PDF stehen keine Noten. Markiere den Text im PDF, kopiere ihn und füge ihn hier ein.');
-  if(!Q.some(q=>q.heads.length))throw Error(images?'Dieses PDF ist ein Scan oder Foto. Die App liest nur PDFs aus Notenprogrammen.':'Die Notenzeichen in diesem PDF kennt die App nicht.');
+const NO_NOTES='Auf dem Bild hat die App keine Noten gefunden. Fotografiere das Blatt gerade von oben, bei gutem Licht und so, dass es das Bild ausfüllt.';
+function pdfScore(P,meta,{scan}={}){const Q=P.flatMap(p=>p.sys);
+  if(!Q.length)throw Error(scan?NO_NOTES:'In diesem PDF stehen keine Noten. Markiere den Text im PDF, kopiere ihn und füge ihn hier ein.');
   const state={time:[4,4]};
-  for(const p of P){const W=pdfWords(p.text,p.sym);p.W=W;for(const q of p.sys){q.marks=p.sym.filter(o=>/^(segno|coda)$/.test(o.k)&&o.cy>q.top&&o.cy<Math.min(q.ceil,q.top+22*q.sp));
+  for(const p of P)if(p.scan)for(const q of p.sys)scanBars(q,state);
+  if(P.some(p=>p.scan)){const S=P.filter(p=>p.scan);for(const p of S)p.sys=p.sys.filter(q=>q.bars.length);Q.splice(0,Q.length,...P.flatMap(p=>p.sys));scanTimes(S.flatMap(p=>p.sys));for(const p of S)for(const q of p.sys)pdfText(q,p.W)}
+  if(!Q.some(q=>q.heads.length))throw Error(scan?NO_NOTES:'Die Notenzeichen in diesem PDF kennt die App nicht.');
+  for(const p of P.filter(p=>!p.scan)){const W=pdfWords(p.text,p.sym);p.W=W;for(const q of p.sys){q.marks=p.sym.filter(o=>/^(segno|coda)$/.test(o.k)&&o.cy>q.top&&o.cy<Math.min(q.ceil,q.top+22*q.sp));
       q.nums=p.sym.filter(o=>/^t\d$/.test(o.k)&&o.y0>q.top+q.sp&&o.y0<Math.min(q.ceil,q.top+16*q.sp));
       q.threes=[...W.filter(w=>w.t==='3').map(w=>({x:(w.x+w.x1)/2,y:w.y+w.s*.3})),...p.sym.filter(o=>/^[tp]3$/.test(o.k)).map(o=>({x:(o.x+o.x1)/2,y:o.cy}))];
       pdfBars(q,state);pdfText(q,W)}}
@@ -839,13 +854,14 @@ function pdfScore(P,meta,{images,letters}){const Q=P.flatMap(p=>p.sys);
   // Ein Takt kann in der Mitte durch einen Doppelstrich geteilt sein
   B.forEach((b,i)=>{const n=B[i+1];if(!b.ok&&n&&!n.ok&&b.even&&n.even&&b.len>0&&n.len>0&&Math.abs(b.len+n.len-b.full)<1e-3)b.ok=n.ok=true});
   // Klammern gelten bis zum Wiederholungszeichen, Doppelstrich oder zur nächsten Klammer
-  let vo=null;for(const b of B){if(b.volta)vo=b.volta;else if(b.rl)vo=null;if(vo)b.volta=vo;if(b.rr||b.dbl)vo=null}
+  let vo=null;for(const b of B){if(b.volta)vo=b.volta;else if(b.rl)vo=null;if(vo)b.volta=vo;if(b.rr||b.dbl){vo=null;if(scan)scanEnds(B)}}
   // Akkordnamen stehen je nach Programm linksbündig oder mittig über der Note
   const off=f=>Q.flatMap(q=>q.chords.map(w=>Math.min(9,...q.bars.flatMap(b=>b.cols.map(c=>Math.abs(c.x-f(w,q))/q.sp))))).reduce((a,b)=>a+b,0),centered=off((w,q)=>(w.x+w.x1)/2-.6*q.sp)<off(w=>w.x);
+  const top=m=>Math.max(...m.e.hs.map(h=>h.p));
   for(const q of Q){const k=lp-(parts-q.ss.length),L=k>=0&&lp>=0?q.lyr[k]:[];q.rows=L.filter(r=>!r.shared);q.shared=L.filter(r=>r.shared);const n=q.rows.filter(r=>r.w.length).length;for(const b of q.bars)b.rows=n;
     for(const b of q.bars)b.harm=q.chords.filter(w=>q.bars.find(z=>w.x+.2*w.s<z.b-.2*q.sp)===b).map(w=>({t:b.at(centered?(w.x+w.x1)/2-.6*q.sp:w.x),c:name(parseChord(w.t.replace(/[()]/g,''),ger))})).sort((a,b)=>a.t-b.t);
     // Silben auf die nächste freie Note legen
-    q.lay=q.rows.map(()=>new Map);const mel=k>=0?q.bars.flatMap(b=>b.E.filter(e=>e.k===k&&e.hs.length).map(e=>({b,e}))):[];q.mel=mel;mel.forEach((m,i)=>{const p=mel[i-1];if(p)for(const h of m.e.hs)if(p.e.hs.some(a=>a.pos===h.pos&&pdfTied({h:a.h,q},h,q)))m.e.hs[0].stop=true});
+    q.lay=q.rows.map(()=>new Map);const mel=k>=0?q.bars.flatMap(b=>b.E.filter(e=>e.k===k&&e.hs.length).map(e=>({b,e})).filter((m,i,L)=>!q.scan||!L.some((o,j)=>o!==m&&o.b===m.b&&Math.abs(o.e.t-m.e.t)<1e-4&&(top(o)>top(m)||top(o)===top(m)&&j<i)))):[];q.mel=mel;mel.forEach((m,i)=>{const p=mel[i-1];if(p)for(const h of m.e.hs)if(p.e.hs.some(a=>a.pos===h.pos&&pdfTied({h:a.h,q},h,q)))m.e.hs[0].stop=true});
     if(mel.length)q.rows.forEach((r,ri)=>{const first=ri===0,ws=[...r.w];
       for(const b of q.bars){let w=ws.filter(w=>(q.bars.find(z=>(w.x+w.x1)/2<z.b)||q.bars.at(-1))===b);const own=w.some(x=>/\p{L}/u.test(x.t));if(!own&&!first){const o=q.rows[0].w.filter(w=>(q.bars.find(z=>(w.x+w.x1)/2<z.b)||q.bars.at(-1))===b);w=o}
         // Ohne Platz für den Trennstrich rücken Silben eng zusammen: am Textlauf und an den Noten wieder trennen
@@ -870,7 +886,9 @@ function pdfScore(P,meta,{images,letters}){const Q=P.flatMap(p=>p.sys);
     const edge=oi===0||b.rr||B[o.i].rl||order[oi+1]?.i!==o.i+1||order[oi-1]?.i!==o.i-1||oi===order.length-1;if(!b.ok&&!(edge&&b.len<b.full))bad.add(o.i);
     const len=b.ok||edge&&b.len<b.full&&b.len>0?b.len:b.full;let ri=0,mode='';const nr=q.rows.filter(r=>r.w.length).length;
     if(lab){const f=lab.rows.findIndex(r=>r.label&&(r.label.has(o.p)||r.etc&&o.p>=Math.min(...r.label)));if(f>=0){const r=lab.rows[f];mode=r.kind;ri=f}else ri=(o.p-1)%Math.max(1,lab.rows.filter(r=>!r.kind).length)}
-    else{const s=B.filter((x,i)=>i>=o.sec&&(i<=o.i||!x.rl)).slice(0,40),m=Math.max(1,...s.map(x=>x.rows||1));ri=(o.p-1)%m}
+    else{const s=B.filter((x,i)=>i>=o.sec&&(i<=o.i||!x.rl)).slice(0,40),m=Math.max(1,...s.map(x=>x.rows||1));ri=(o.p-1)%m;
+      // Im zweiten Schluss stehen nur die Strophen, die ihn auch singen
+      if(q.bars.every(b=>b.volta&&!b.volta.has(1))&&nr)ri=order.slice(0,oi).filter(x=>x.i===o.i).length%nr}
     if(mode==='extra'&&!extra.has(o.p))mode='tacet';if(!q.rows[ri]?.w.length&&!mode)ri=q.rows.findIndex(r=>r.w.length);
     const cur=[],nl=!oi||o.sec!==order[oi-1].sec||o.p!==order[oi-1].p,l0=lyr.length;
     for(const e of b.E){const v=part(q,e.k);if(e.k===k&&mode==='tacet')continue;
@@ -892,13 +910,13 @@ function pdfScore(P,meta,{images,letters}){const Q=P.flatMap(p=>p.sys);
   let guess=!harm.length;const from=harm[0]?.t,pre=bars.findIndex(b=>b.t+b.n*b.len>from+1e-6);if(pre>=2){const N=notes.filter(n=>n.t<bars[pre].t-1e-6);if(N.length){harm.unshift(...detect(N,bars.slice(0,pre),bars[pre].t));guess='pre'}}
   const same=harm.filter((h,i)=>!i||h.c!==harm[i-1].c);
   const say=[];if(guess===true)say.push('Die Akkorde sind aus den Noten geschätzt.');if(guess==='pre')say.push('Die Akkorde im Vorspiel sind aus den Noten geschätzt.');
-  if(runs.length)say.push('Die Strophen, die nur als Text im PDF stehen, sind ungefähr auf die Melodie verteilt.');
+  if(runs.length)say.push('Die Strophen, die nur als Text unter den Noten stehen, sind ungefähr auf die Melodie verteilt.');
   if(bad.size)say.push(`${bad.size===1?'Ein Takt ging':bad.size+' von '+B.length+' Takten gingen'} beim Lesen nicht auf.`);
-  if(order.length!==B.length)say.push('Wiederholungen sind ausgeschrieben.');say.push('Hör das Lied einmal gegen.');
+  if(order.length!==B.length)say.push('Wiederholungen sind ausgeschrieben.');say.push(scan?'Das Lied ist aus einem Bild gelesen. Vergleiche Text und Akkorde mit dem Blatt.':'Hör das Lied einmal gegen.');
   return{...pdfTitle(P,meta),hint,voices:[...new Set(notes.map(n=>n.v))].map(v=>({v,n:notes.filter(n=>n.v===v).length,name:'',lead:v===lp})),score:{notes,lyr,harm:same,bars,end:t},guess:false,note:say.join(' '),info:{bars:B.length,bad:[...bad],order:order.map(o=>o.i)}}}
 
 // Haltebogen: verbindet zwei gleiche Töne direkt nacheinander, auch über den Zeilenwechsel
-function pdfTied(a,b,q){const sp=q.sp,A=a.h,H=b.h;for(const [l,r] of a.q.arcs){if(Math.abs(l[1]-A.cy)>2.6*sp)continue;const from=l[0]>A.x-.8*sp&&l[0]<A.x1+1.6*sp;
+function pdfTied(a,b,q){if(a.h.scan)return a.h.s0&&b.h.s1;const sp=q.sp,A=a.h,H=b.h;for(const [l,r] of a.q.arcs){if(Math.abs(l[1]-A.cy)>2.6*sp)continue;const from=l[0]>A.x-.8*sp&&l[0]<A.x1+1.6*sp;
     if(a.q===q&&H.x>A.x?from&&Math.abs(r[1]-H.cy)<2.6*sp&&r[0]>H.x-1.6*sp&&r[0]<H.x1+.8*sp:from&&r[0]>a.q.x1-4*sp)return true}return false}
 
 function pdfTitle(P,meta){const p=P.find(p=>p.sys.length),q=p.sys[0],R=[];for(const w of p.W.filter(w=>w.y>q.top+3*q.sp).sort((a,b)=>a.x-b.x)){const r=R.find(r=>Math.abs(r.y-w.y)<.2*w.s&&w.x-r.x1<2*w.s&&Math.abs(r.s-w.s)<1);r?(r.t+=' '+w.t,r.x1=w.x1):R.push({...w})}
@@ -907,6 +925,134 @@ function pdfTitle(P,meta){const p=P.find(p=>p.sys.length),q=p.sys[0],R=[];for(co
   if(title&&title===title.toUpperCase())title=title.toLowerCase().replace(/(^|[\s(\-–])(\p{L})/gu,(x,a,b)=>a+b.toUpperCase());
   return{title:title.slice(0,120),artist:artist.slice(0,120)}}
 </script>
+
+<script id="scan">
+// Fotos und Scans lesen. Die Zeichen erkennt vendor/noten im Hintergrund, hier werden daraus Takte wie beim PDF.
+const SCAN_BAR=/^(barline|doublebarline|bolddoublebarline|repeatStart|repeatEnd|repeatEndStart)$/;
+const median=a=>a.length?[...a].sort((x,y)=>x-y)[a.length>>1]:0;
+// Höhe der obersten und untersten Linie an der Stelle x
+function lineAt(L,x){if(x<=L[0][0])return[L[0][1],L[0][2]];for(let i=1;i<L.length;i++)if(x<=L[i][0]){const a=L[i-1],b=L[i],f=(x-a[0])/(b[0]-a[0]||1);return[a[1]+(b[1]-a[1])*f,a[2]+(b[2]-a[2])*f]}const e=L.at(-1);return[e[1],e[2]]}
+
+// Eine Seite: Bildpunkte mit y nach unten werden zu Zeilen mit y nach oben wie im PDF. Text und Linien sind schon gerade gebogen
+function scanPage(d,no){const sys=[],all=[];
+  for(const row of d.systems){const groups=row.filter(g=>g.lines.length&&g.lines.every(l=>l.length>1));if(!groups.length)continue;const ss=[];
+    const G=groups.map(g=>{const k0=ss.length;for(const L of g.lines){const top=median(L.map(p=>p[1])),bot=median(L.map(p=>p[2]));ss.push({L,top:-top,bot:-bot,sp:(bot-top)/4})}return{...g,k0,n:g.lines.length}});
+    const sp=median(ss.map(s=>s.sp)),q={no,sp,ss,G,top:ss[0].top,bot:ss.at(-1).bot,x0:Math.min(...ss.map(s=>s.L[0][0])),x1:Math.max(...ss.map(s=>s.L.at(-1)[0])),nums:[],arcs:[],threes:[],bars:[],heads:[],scan:true};sys.push(q);all.push(...ss)}
+  sys.forEach((q,i)=>{q.ceil=i?sys[i-1].bot:1e9;q.floor=sys[i+1]?.top??-1e9});
+  // Notenköpfe liegen noch auf dem gewölbten Papier: Abstand zum nächsten Notensystem zählt, nicht die Höhe im Bild
+  const flat=(x,y)=>{if(!all.length)return-y;let b=null;for(const s of all){const [t,u]=lineAt(s.L,x),e=Math.max(0,t-y,y-u);if(!b||e<b.e)b={e,s,m:(t+u)/2}}return(b.s.top+b.s.bot)/2-(y-b.m)};
+  const hl=d.lines.map(([x0,y,x1])=>({x0,x1,y:-y,w:1})),marks=[];
+  for(const [x,y,w,h,u,bits] of d.marks){let sig='';for(let r=11;r>=0;r--)for(let c=0;c<12;c+=4)sig+=parseInt(bits.slice(r*12+c,r*12+c+4),2).toString(16);
+    const m=markOf(sig,w/u,h/u);if(m)marks.push({k:m,x,x1:x+w,cy:-(y+h/2)})}
+  for(const q of sys){q.hl=hl;const M=marks.filter(o=>o.cy>q.top&&o.cy<Math.min(q.ceil,q.top+22*q.sp)).sort((a,b)=>a.x-b.x);
+    // Zwei Segnos nebeneinander sind ein eigenes Sprungziel
+    q.marks=M.filter((o,i)=>{const p=M[i-1];if(p&&p.k==='segno'&&o.k==='segno'&&o.x-p.x1<q.sp){p.k='segno2';p.x1=o.x1;return false}return true})}
+  for(const [x,y] of d.heads){const f=flat(x,y),q=sys.find(q=>f<q.top+7*q.sp&&f>q.bot-7*q.sp&&x>q.x0&&x<q.x1);if(q)(q.hd??=[]).push(x)}
+  return{sys,text:[],sym:[],no,W:scanWords(d,sys),scan:true}}
+
+// Segno und Coda am Umriss erkennen
+function markOf(sig,w,h){let best='',bs=.42;for(const k of ['segno','coda'])for(const t of SHAPES[k]){const a=w/t.w,c=h/t.h;if(a<.55||a>1.5||c<.55||c>1.5)continue;let i=0,u=0;for(let j=0;j<36;j++){const p=parseInt(sig[j],16),q=parseInt(t.s[j],16);i+=POP[p&q];u+=POP[p|q]}if(i/u>bs){bs=i/u;best=k}}return best}
+
+// Textzeilen in Wörter teilen und auf gemeinsame Grundlinien legen
+function scanWords(d,sys){const W=[],ext=d.lines.map(([x0,yc,x1])=>({x0,x1,yc})),isC=t=>/^[A-H]/.test(t)&&!!parseChord(t.replace(/[()]/g,'')),sp=median(sys.map(q=>q.sp))||16;
+  for(const b of d.words){const s=b.tight?b.h*.95:b.h*.78,cw=b.c.length>1?Math.min(.6*s,Math.abs(b.c.at(-1)[1]-b.c[0][1])/(b.c.length-1)):.55*s;let w=null;const L=[];
+    for(const [t,x] of b.c){if(!t.trim()){w=null;continue}const c=t.replace(/[♯＃]/,'#').replace(/♭/,'b').replace(/[’‘`´]/,"'").replace(/[—–]/,'-');if(!/[\p{Script=Latin}\d\s.,'"!?;:()\-#&/+°…“”„«»©]/u.test(c)){w=null;continue}
+      if(w&&!/.-$/.test(w.t)){w.t+=c;w.x1=x+cw/2}else L.push(w={t:c,x:x-cw/2,x1:x+cw/2,s,yc:b.y+(x-b.x)*Math.tan(b.a*Math.PI/180),it:false,ser:'',extra:b.tight===2,one:b.c.length===1})}
+    for(const w of L){const held=w===L.at(-1)&&ext.some(l=>l.x0>w.x1-1.5*sp&&l.x0<w.x1+2.5*sp&&Math.abs(l.yc-w.yc-.3*w.s)<.6*sp);// Der Strich für gehaltene Silben liest sich wie ein Punkt
+      w.t=w.t.replace(/([.,!?])[.,]+$/,(m,c)=>c+(held?'\u0001':'')).replace(/^[".,:;]+(?=.)/,'');if(held)w.t=w.t.replace(/[.-]$/,'');w.t=w.t.replace('\u0001','').replace(/^'(?=I$)/,'');if(!/[\p{L}\d-]/u.test(w.t)||/^(p{2,3}|f{2,3}|m[pf]|sf?z)$/.test(w.t))continue;
+      if(w.extra?!isC(w.t):w.one&&!/^[AIOaioyàuU\d]$/.test(w.t)&&(!isC(w.t)||b.h<1.3*sp))continue;// Winzige Einzelbuchstaben sind Reste von Noten
+      if(isC(w.t)&&w.s<1.7*sp)w.s=1.7*sp;w.y=-w.yc;
+      // Schlüssel, Köpfe und Taktzahlen im Notensystem sind kein Text
+      if(!sys.some(q=>w.x>q.x0-2*sp&&w.x<q.x1+sp&&q.ss.some(o=>w.y<o.top+.6*sp&&w.y>o.bot-1*sp)))W.push(w)}}
+  // Doppelt gelesene Ränder benachbarter Textfelder
+  const D=W.filter(w=>!W.some(o=>o!==w&&o.t.length>w.t.length&&Math.abs(o.y-w.y)<.5*w.s&&Math.min(o.x1,w.x1)-Math.max(o.x,w.x)>.55*(w.x1-w.x)));
+  const R=[];for(const w of D.sort((a,b)=>a.x-b.x)){const r=R.filter(r=>Math.abs(r.at(-1).y-w.y)<.38*Math.min(w.s,r.at(-1).s)&&w.s<r[0].s*1.6&&w.s>r[0].s*.6).sort((a,b)=>Math.abs(a.at(-1).y-w.y)-Math.abs(b.at(-1).y-w.y))[0];r?r.push(w):R.push([w])}
+  for(const r of R){const y=median(r.map(w=>w.y)),s=median(r.map(w=>w.s));for(const w of r){w.y=y-.3*s;w.s=s}}
+  for(const w of D)w.t=w.t.replace(/^[1l|](?='(m|ll|ve|d)\b)/,'I').replace(/'{2,}/g,"'").replace(/([a-z]')S\b/,'$1s');
+  // Einzelne Akzente in einem sonst englischen Text sind Lesefehler
+  const en=(D.map(w=>w.t).join(' ').match(/\b(the|and|you|to|of|my)\b/gi)||[]).length>2,acc=D.filter(w=>(en?/[^\x00-\x7f]/:/[^\x00-\x7fäöüßÄÖÜ’„“]/).test(w.t));if(acc.length<D.length*.04)for(const w of acc)w.t=w.t.replace(en?/[^\x00-\x7f]/g:/[^\x00-\x7fäöüßÄÖÜ]/g,c=>c.normalize('NFD').replace(/[\u0300-\u036f]/g,''));
+  return D}
+
+// Zeichenfolgen einer Akkolade in Takte und Zeitpunkte übersetzen
+function scanBars(q,state){const {sp}=q;
+  const P=q.G.map(g=>{const M=[];let m=null;const open=()=>m??=(M.push(m={ev:[],x:[]}),m);let join=false,col=null;
+    for(const [r,pitch,lift,slur,pos,dur,at] of g.symbols){
+      if(SCAN_BAR.test(r)){if(r==='repeatStart'){if(m&&m.ev.length)m=null;open().rl=true}else{open();m.end=at?.[0];if(/^repeatEnd/.test(r))m.rr=true;if(/dou/.test(r))m.dbl=true;m=null;if(r==='repeatEndStart')open().rl=true}join=false;col=null;continue}
+      if(r==='chord'){join=true;continue}const t=/^timeSignature(\d*)\/(\d+)$/.exec(r);if(t){open().time=[+t[1]||0,+t[2]];join=false;continue}
+      if(r==='voltaStart'){open().volta0=true;join=false;continue}
+      const multi=/^rest_(\d+)m$/.exec(r);if(multi||r==='measureRest'){open().rest1=true;if(multi)m.multi=+multi[1];join=false;continue}
+      if(!/^(note|rest)_/.test(r)||!dur||/G/.test(r)){join=false;continue}open();
+      const k=g.k0+(g.n>1&&/^lower/.test(pos)?1:0),x=at?at[0]-.6*sp:null;if(!join||!col)m.ev.push(col=[]);join=false;
+      const rest=/^rest/.test(r);let e=!rest&&col.find(e=>e.k===k&&e.pos===pos&&e.d===dur&&!e.rest);if(!e)col.push(e={k,pos,d:dur,x,up:!/2$/.test(pos),rest,hs:[]});e.x??=x;
+      if(!rest&&/^[A-G]\d$/.test(pitch)){const st='CDEFGAB'.indexOf(pitch[0])+7*+pitch[1],p=12*(+pitch[1]+1)+PC[pitch[0]]+({'#':1,'##':2,b:-1,bb:-2}[lift]||0),h={x:x??0,s0:/slurStart/.test(slur),s1:/slurStop/.test(slur),scan:true,cy:0};e.hs.push({h,pos:st,p});
+        for(const o of e.hs)if(o.h!==h){o.h.s0=h.s0=o.h.s0||h.s0;o.h.s1=h.s1=o.h.s1||h.s1}}}
+    for(const m of M){m.ev=m.ev.map(c=>c.filter(e=>e.rest||e.hs.length)).filter(c=>c.length)}
+    while(M.length>1&&!M.at(-1).ev.length&&!M.at(-1).rest1)M.pop();return{g,M}}).filter(p=>p.M.length);
+  if(!P.length)return;
+  // Taktstriche: die Bilderkennung misst genauer als die Zeichenfolge
+  const lines=[];for(const x of q.G.flatMap(g=>g.bars).sort((a,b)=>a-b)){const l=lines.at(-1);if(l&&x-l.at(-1)<1.2*sp)l.push(x);else lines.push([x])}
+  const bx=lines.map(l=>median(l)).filter(x=>x>q.x0+4*sp),snap=x=>{const n=bx.length?bx.reduce((a,b)=>Math.abs(b-x)<Math.abs(a-x)?b:a):1e9;return Math.abs(n-x)<4*sp?n:x};
+  const ref=P.reduce((a,p)=>Math.abs(p.M.length-bx.length)<Math.abs(a.M.length-bx.length)?p:a),N=ref.M.length,X=[];
+  if(bx.length===N)X.push(...bx);else for(let i=0;i<N;i++){const E=P.filter(p=>p.M.length===N).map(p=>p.M[i].end).filter(x=>x!=null);let x=i===N-1?q.x1:E.length?snap(median(E)):null;const lo=X.at(-1)??q.x0,right=ref.M[i].ev.at(-1)?.map(e=>e.x).find(x=>x!=null);if(x==null||x<=lo)x=Math.max(lo+sp,(right??lo)+2*sp);X.push(x)}
+  let mi=0;for(let i=0;i<N;i++){const first=Math.min(...P.flatMap(p=>p.M[0].ev[0]||[]).map(e=>e.x??1e9)),a=i?X[i-1]:first<X[0]?Math.max(q.x0,first-1.2*sp):q.x0,b=X[i],bar={q,a,b,left:i?a:q.x0,key:[],E:[],cols:[],rl:false,rr:false,dbl:false};q.bars.push(bar);
+    const part=P.map(p=>{if(p.M.length===N)return p.M[i];const hit=p.M.filter(m=>{const x=m.ev.flat().map(e=>e.x).filter(x=>x!=null);const c=x.length?(Math.min(...x)+Math.max(...x))/2:null;return c!=null&&c>a&&c<=b});return hit[0]}).filter(Boolean);
+    bar.mult=Math.max(1,...part.map(m=>m.multi||1));bar.volta0=part.some(m=>m.volta0);for(const m of part){if(m.rl)bar.rl=true;if(m.rr)bar.rr=true;if(m.dbl)bar.dbl=true;if(m.time)bar.sig=m.time}
+    bar.part=part.map(m=>{let ev=m.ev;if(ev.length===1&&ev[0].every(e=>e.rest&&e.d===4))ev=[],bar.rest1=1;return scanSolve(ev)}).filter(p=>p.cols.length);
+    if(!bar.part.length)bar.rest1=1}}
+
+// Zeitpunkte einer Zeichenfolge: das nächste Zeichen beginnt, sobald eine laufende Note endet
+function scanSolve(ev){let t=0;const ends=[],cols=[];ev.forEach((c,j)=>{if(j){const n=ends.filter(e=>e>t+1e-4);t=n.length?Math.min(...n):t}for(const e of c){e.t=t;ends.push(t+e.d)}cols.push({t,e:c})});return{ev,cols,len:ends.length?Math.max(...ends):0}}
+// Ein übersehener oder falscher Punkt verschiebt den ganzen Takt. Eine einzelne Länge ändern, wenn dann alles aufgeht
+function scanFix(p,full){const eq=(a,b)=>Math.abs(a-b)<1e-3,E=p.ev.flat();let best=null;
+  const rate=q=>{if(!eq(q.len,full))return-1;const V=new Map,K=new Map;for(const e of E){const v=e.k+e.pos;V.set(v,(V.get(v)||0)+e.d);K.set(e.k,Math.max(K.get(e.k)||0,e.t+e.d))}if([...K.values()].some(v=>!eq(v,full)))return-1;
+    // Abstände auf dem Papier wachsen mit der Zeit: gleichmäßiger Verlauf spricht für die Lösung
+    const P=q.cols.map(c=>[c.t,c.e.find(e=>e.x!=null)?.x]).filter(a=>a[1]!=null),x0=P[0]?.[1]??0,w=(P.at(-1)?.[1]??1)-x0||1,l=P.at(-1)?.[0]||1;return 1+[...V.values()].filter(v=>eq(v,full)).length-P.reduce((a,[t,x])=>a+Math.abs(t/l-(x-x0)/w),0)/P.length};
+  for(const e of E)for(const [f,c] of [[1.5,0],[2/3,.1],[2,.4],[.5,.4]]){const d=e.d;e.d=d*f;const s=rate(scanSolve(p.ev))-c;if(s>0&&(!best||s>best.s))best={e,d:e.d,s};e.d=d}
+  if(best)best.e.d=best.d;return Object.assign(p,scanSolve(p.ev))}
+
+// Taktart prüfen und die Zeitpunkte aller Systeme zusammenlegen
+function scanTimes(Q){const B=Q.flatMap(q=>q.bars),cnt=new Map;for(const b of B)for(const p of b.part||[]){const l=+p.len.toFixed(3);cnt.set(l,(cnt.get(l)||0)+1)}
+  const [mode,n]=[...cnt].sort((a,b)=>b[1]-a[1])[0]||[4,0],total=[...cnt.values()].reduce((a,b)=>a+b,0),fits=t=>cnt.get(+(t[0]*4/t[1]).toFixed(3))||0,own=den=>{const d=den||(Number.isInteger(mode)?4:8);return[Math.max(1,Math.round(mode*d/4)),d]};
+  let time=null;for(const b of B){if(b.sig){const s=b.sig;time=!s[0]||fits(s)<.15*total&&n>.5*total?own(s[1]):s}b.time=time??=own();
+    const full=b.full=time[0]*4/time[1],eq=(a,c)=>Math.abs(a-c)<1e-3,good=b.part.map(p=>{const K=new Map;for(const e of p.ev.flat())K.set(e.k,Math.max(K.get(e.k)||0,e.t+e.d));return eq(p.len,full)&&[...K.values()].every(v=>eq(v,full))||b===B[0]||b===B.at(-1)||p.len<full&&p.ev.length<2?p:scanFix(p,full)}).filter(p=>eq(p.len,full));b.ok=good.length===b.part.length;b.len=!b.part.length||good.length?full:Math.max(...b.part.map(p=>p.len));b.even=b.part.every(p=>eq(p.len,b.len));
+    // Geht ein System nicht auf, das andere aber schon, zählt für das falsche die Lage unter den richtigen Noten
+    const at=new Map;for(const p of good.length?good:b.part)for(const c of p.cols){const x=c.e.map(e=>e.x).filter(x=>x!=null),k=c.t.toFixed(3);if(x.length)at.set(k,[...(at.get(k)||[]),...x])}
+    b.cols=[...at].map(([t,x])=>({t:+t,x:median(x)})).sort((a,b)=>a.t-b.t);
+    // Die Zeichenfolge kennt die Lage nur ungefähr, die gefundenen Notenköpfe genau
+    {const sp=b.q.sp,H=[];for(const x of (b.q.hd||[]).filter(x=>x>b.a-sp&&x<b.b).sort((a,c)=>a-c)){const h=H.at(-1);if(h&&x-h[0]<1.5*sp)h.push(x);else H.push([x])}
+      const K=b.cols.filter(c=>b.part.some(p=>p.cols.some(o=>eq(o.t,c.t)&&o.e.some(e=>!e.rest))));
+      // Beide Reihen laufen von links nach rechts: günstigste Zuordnung, bei der keine Stelle doppelt belegt wird
+      const x=H.map(h=>h[0]-.6*sp),n=K.length,m=x.length,skip=H.length===n?1e6:1.5*sp,C=Array.from({length:n+1},()=>new Float64Array(m+1)),D=C.map(r=>new Uint8Array(m+1));
+      for(let i=0;i<=n;i++)for(let j=0;j<=m;j++){if(!i&&!j)continue;let v=1e9,d=0;if(j&&C[i][j-1]<v){v=C[i][j-1];d=1}if(i&&C[i-1][j]+skip<v){v=C[i-1][j]+skip;d=2}if(i&&j){const e=C[i-1][j-1]+Math.abs(K[i-1].x-x[j-1]);if(e<=v){v=e;d=3}}C[i][j]=v;D[i][j]=d}
+      for(let i=n,j=m;i||j;){const d=D[i][j];if(d===3)K[--i].x=x[--j];else if(d===1)j--;else i--}
+      for(const p of good.length?good:b.part)for(const o of p.cols){const c=b.cols.find(c=>eq(c.t,o.t));if(c)for(const e of o.e)e.x=c.x}}
+    if(good.length)for(const p of b.part)if(!good.includes(p))for(const c of p.cols){const x=c.e.find(e=>e.x!=null)?.x;const z=x!=null&&b.cols.length?b.cols.reduce((a,c)=>Math.abs(c.x-x)<Math.abs(a.x-x)?c:a).t:Math.min(c.t,full-.25);for(const e of c.e){e.t=z;e.d=Math.min(e.d,full-z)}}
+    b.E=b.part.flatMap(p=>p.cols.flatMap(c=>c.e)).filter(e=>e.d>0).sort((a,b)=>a.t-b.t);for(const e of b.E)if(e.x==null)e.x=b.cols.find(c=>c.t>=e.t)?.x??b.a;
+    b.q.heads.push(...b.E.flatMap(e=>e.hs));const sp=b.q.sp,cols=b.cols;
+    b.at=x=>{const u=4/b.time[1];if(!cols.length)return Math.max(0,Math.min(b.time[0]-1,Math.round((x-b.a)/(b.b-b.a)*b.time[0])))*u;const c=cols.reduce((a,b)=>Math.abs(b.x-x)<Math.abs(a.x-x)?b:a);if(Math.abs(c.x-x)<2.2*sp)return c.t;const n=cols.findIndex(c=>c.x>x);if(n===0)return 0;const l=n<0?cols.at(-1):cols[n-1],r=n<0?{x:b.b,t:b.len}:cols[n];return Math.min(b.len-u,Math.round((l.t+(r.t-l.t)*(x-l.x)/(r.x-l.x))/u)*u)}}
+  for(const q of Q)q.bars=q.bars.flatMap(b=>b.mult>1?[b,...Array.from({length:b.mult-1},()=>({...b,sig:null,E:[],cols:[],rl:false,rr:false,volta:null}))]:[b])}
+// Fehlt die 2 über dem zweiten Schluss, folgt er trotzdem direkt auf das Wiederholungszeichen
+function scanEnds(B){B.forEach((b,i)=>{const n=B[i+1];if(b.rr&&b.volta?.size===1&&b.volta.has(1)&&n&&!n.volta&&!n.rl)n.volta=new Set([2])})}
+
+// Bilder laden, die Erkennung starten und das Lied zusammensetzen
+const SCAN_MAX=12,SCAN_SIDE=3200,SCAN_CACHE='simplemusic-noten-1',isImage=f=>/^image\//.test(f.type)||/\.(jpe?g|png|webp|heic|heif|gif|bmp|avif)$/i.test(f.name);
+const canvasPage=(w,h,draw)=>{const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.fillStyle='#fff';x.fillRect(0,0,w,h);return Promise.resolve(draw(x)).then(()=>{const d=x.getImageData(0,0,w,h);c.width=c.height=0;return{width:w,height:h,data:d.data}})};
+async function photoPage(file){let b;try{b=await createImageBitmap(file,{imageOrientation:'from-image'})}catch(e){throw Error('Dieses Bild kann der Browser nicht öffnen. Speichere es als JPG oder PNG.')}
+  const f=Math.min(1,SCAN_SIDE/Math.max(b.width,b.height)),w=Math.round(b.width*f),h=Math.round(b.height*f);if(Math.min(w,h)<300)throw Error('Das Bild ist zu klein, um Noten zu lesen.');
+  return canvasPage(w,h,x=>{x.imageSmoothingQuality='high';x.drawImage(b,0,0,w,h);b.close()})}
+async function pdfImage(page){const v=page.getViewport({scale:1}),q=page.getViewport({scale:Math.min(2400/v.width,SCAN_SIDE/v.height)});return canvasPage(Math.round(q.width),Math.round(q.height),x=>page.render({canvasContext:x,viewport:q}).promise)}
+// ui: ask(MB) fragt vor dem ersten Laden, show(Text, Anteil) zeigt den Fortschritt, stop meldet das Abbrechen
+async function readScan(load,n,ui,meta={}){
+  if(!/^https?:$/.test(location.protocol)||typeof Worker==='undefined'||globalThis.claude)throw Error('Fotos und Scans liest die App nur in der Online-Fassung.');
+  const kept=await globalThis.caches?.open(SCAN_CACHE).then(c=>c.keys()).then(k=>k.length>=8).catch(()=>false);if(!kept&&!await ui.ask(190))throw Error('Abgebrochen.');
+  ui.show('Bereitet die Seiten vor …',0);const pages=await load(),w=new Worker('vendor/noten/worker.js',{type:'module'});
+  try{const R=await new Promise((ok,no)=>{const lost=()=>no(Error('Die Notenerkennung lässt sich nicht laden. Prüfe die Internetverbindung und versuche es noch einmal.'));ui.stop=()=>no(Error('Abgebrochen.'));w.onerror=lost;
+      w.onmessage=({data:m})=>{if(m.type==='laden')ui.show(kept?'Startet die Notenerkennung …':`Lädt die Notenerkennung, ${Math.round(m.part*m.mb)} von ${m.mb} MB …`,m.part*.15);
+        else if(m.type==='lesen')ui.show(m.step+(m.pages>1?`, Seite ${m.page} von ${m.pages}`:'')+' …',.15+m.part*.85);else if(m.type==='fertig')ok(m.results);else if(m.load)lost();else{console.error(m.text);no(Error('Beim Lesen des Bildes ist etwas schiefgegangen. Versuche es mit einem anderen Foto oder weniger Seiten.'))}};
+      w.postMessage({pages},pages.map(p=>p.data.buffer))});
+    const r=pdfScore(R.map(scanPage),meta,{scan:true});if(n>pages.length)r.note=`Gelesen sind die ersten ${pages.length} von ${n} Seiten. `+r.note;return r}finally{w.terminate();ui.stop=null}}
+</script>
+
 <script id="songs">
 // Gemeinfreie Lieder. Notiert in einer leichten Tonart; up = Halbtöne bis zur Ausgangstonart.
 const FREE=[
@@ -1439,10 +1585,10 @@ function stop(){scrolling=false;$('play').innerHTML=ICON.play;$('play').setAttri
 function track(){const m=$('main'),max=m.scrollHeight-m.clientHeight,at=max>0?m.scrollTop/max:0,wd=$('track').clientWidth;if(!wd)return;const n=Math.floor(wd/10),c=Math.min(n-1,Math.round(at*(n-1)));let a='',b='';
   for(let i=0;i<n;i++)if(i<c)a+=pt(5+i*10,22);else if(i>c)b+=pt(5+i*10,22);
   $('dots').innerHTML=dotPath(b,'var(--off)',4)+dotPath(a,'var(--text)',4)+dotPath(pt(5+c*10,22),'var(--accent)',8);if(document.activeElement!==$('seek'))$('seek').value=at*1000}
-function open(id,keep){const s=find(id);if(!s)return;stop();cur=id;editing=null;vers=best(s);kv=kbest(s);if(!keep){pick=0;mode='einfach'}pick=Math.min(pick,(isKey()?kv:vers).length-1);
+function open(id,keep){const s=find(id);if(!s)return;stop();scanUi.stop?.();cur=id;editing=null;vers=best(s);kv=kbest(s);if(!keep){pick=0;mode='einfach'}pick=Math.min(pick,(isKey()?kv:vers).length-1);
   $('view').hidden=$('bar').hidden=false;$('edit').hidden=true;document.body.classList.add('open');show();list();if(!keep)$('main').scrollTop=0}
 const go=id=>{if(location.hash==='#'+id)open(id);else location.hash=id};
-function home(){stop();editing=null;document.body.classList.remove('open');list()}
+function home(){stop();scanUi.stop?.();editing=null;document.body.classList.remove('open');list()}
 
 function edit(s,title=''){netReset(s?[s.artist,s.title].filter(Boolean).join(' '):title);stop();editing=s?s.id:'neu';$('e-head').textContent=s?'Bearbeiten':'Neues Lied';
   fill({title:s?s.title:title,artist:s?.artist||'',text:s?.text||'',capo:s?.capo||0,tune:s?.tune||0,src:s?.src||'',mel:s?.mel||''});info('');
@@ -1510,11 +1656,20 @@ $('undo').onclick=()=>{$('toast').hidden=true;undo?.()};
 $('e-capo').innerHTML=Array.from({length:12},(_,i)=>`<option value="${i}">${i?i+'. Bund':'Keiner'}</option>`).join('');
 $('edit').oninput=live;
 $('edit').onsubmit=e=>{e.preventDefault();const d=read();if(!d.title||!d.text.trim())return;$('toast').hidden=true;const s=save({...d,id:editing==='neu'?newId():editing});$('q').value='';if(tab==='fav')tab='alle';editing=null;go(s.id)};
-$('cancel').onclick=()=>{editing=null;if(cur&&find(cur))open(cur,true);else home()};
+$('cancel').onclick=()=>{scanUi.stop?.();editing=null;if(cur&&find(cur))open(cur,true);else home()};
 const newId=()=>'eigen-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 // Import: eine Datei öffnet den Editor zum Prüfen, mehrere werden gleich gespeichert
-async function take(files){files=[...files];if(!files.length)return;if(!editing)edit(null);const ok=[],bad=[];
-  for(const f of files)try{const r=await importFile(f);if(!chordsOf(parseSong(r.text)).length&&!r.text.trim())throw Error('Die Datei ist leer.');ok.push(r)}catch(e){bad.push(f.name+': '+(e.message||'nicht lesbar'))}
+// Anzeige beim Lesen von Bildern. Vor dem ersten Mal fragen, weil die Erkennung groß ist
+const scanUi={stop:null,show(t,p){$('s-box').hidden=false;$('s-ok').hidden=true;$('s-bar').hidden=false;$('s-text').textContent=t;$('s-bar').value=p},
+  ask(mb){return new Promise(ok=>{$('s-box').hidden=false;$('s-ok').hidden=false;$('s-bar').hidden=true;$('s-text').textContent=`Um Noten aus Bildern zu lesen, lädt die App einmalig rund ${mb} MB. Danach bleibt das im Browser gespeichert. Im Mobilfunk warte besser auf ein WLAN.`;$('s-ok').onclick=()=>ok(true);scanUi.stop=()=>ok(false);$('s-ok').focus()})},
+  end(){$('s-box').hidden=true;$('pickfile').disabled=false;scanUi.stop=null}};
+$('s-no').onclick=()=>scanUi.stop?.();
+async function take(files){files=[...files];if(!files.length||$('pickfile').disabled)return;if(!editing)edit(null);const ok=[],bad=[],at=editing;
+  // Fotos aus einer Auswahl sind die Seiten eines Liedes
+  const pics=files.filter(isImage).sort((a,b)=>a.name.localeCompare(b.name,'de',{numeric:true}));if(pics.length>1)files=[...files.filter(f=>!isImage(f)),Object.assign([...pics],{name:pics[0].name})];
+  $('pickfile').disabled=true;info('');
+  for(const f of files)try{const r=await importFile(f,scanUi);if(!chordsOf(parseSong(r.text)).length&&!r.text.trim())throw Error('Die Datei ist leer.');ok.push(r)}catch(e){if(e.message!=='Abgebrochen.')bad.push(f.name+': '+(e.message||'nicht lesbar'))}
+  scanUi.end();if(editing!==at)return;if(!ok.length&&!bad.length)return;
   if(files.length===1){if(ok[0]){const old=read();fill({...ok[0],src:''});info(ok[0].note);if(ok[0].midi&&!inClaude){net.local={name:files[0].name,res:ok[0]};net.mi=-2;netShow();if(!$('n-q').value)$('n-q').value=[ok[0].artist,ok[0].title].filter(Boolean).join(' ').replace(/[-_]+/g,' ');$('n-fit').hidden=true;$('n-use').hidden=net.li<0}if(old.text.trim())toast('Text ersetzt.',()=>{fill(old);info('')})}else info(bad[0])}
   else{for(const r of ok)save({...r,id:newId()});tab='own';list();info(bad.join(' '));if(!bad.length){editing=null;go(own[0].id)}toast(`${ok.length} von ${files.length} Liedern importiert.${ok.some(r=>r.note)?' Geschätzte Akkorde bitte prüfen.':''}`)}}
 $('pickfile').onclick=()=>$('file').click();$('file').onchange=async e=>{await take(e.target.files);e.target.value=''};
