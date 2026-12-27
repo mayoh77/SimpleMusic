@@ -1058,7 +1058,7 @@ async function readScan(load,n,ui,meta={}){
 
 <script id="sync">
 // Kennung der App bei Google. Sie ist kein Geheimnis. Solange sie leer ist, bleibt der Abgleich ausgeblendet
-const GOOGLE_ID='';
+const GOOGLE_ID='760496693935-3d2nsl0tsgkk3ds2m1u87hvt2pgc7fba.apps.googleusercontent.com';
 const plain=({id,title,artist,text,capo,tune,src,mel,at})=>({id,title,artist:artist||'',text,capo:+capo||0,tune:+tune||0,src:src||'',mel:mel||'',at:+at||0});
 // Stand aus dem Drive prüfen. Eine leere Datei ist ein leerer Stand, eine unlesbare darf nie überschrieben werden
 function readState(t){if(!t.trim())return{v:1,songs:[],gone:{},my:{fav:[],known:[],at:0}};
