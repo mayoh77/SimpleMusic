@@ -121,7 +121,7 @@ details{margin:8px 0;color:var(--text2);font-size:14px;line-height:20px}summary{
 <div class="step"><button id="slow" aria-label="Langsamer">−</button><span class="label" id="tempo" aria-live="polite"></span><button id="fast" aria-label="Schneller">+</button></div></div></div>
 <form id="edit" class="in" hidden>
 <h2 id="e-head"></h2>
-<div id="drop"><button type="button" id="pickfile" class="btn">Datei wählen</button><input type="file" id="file" multiple hidden accept=".mid,.midi,.kar,.musicxml,.mxl,.xml,.cho,.crd,.chopro,.chordpro,.pro,.txt,audio/midi,text/plain"><p>MIDI, MusicXML, ChordPro oder Text. Du kannst Dateien auch hierher ziehen oder den Liedtext unten einfügen.</p></div>
+<div id="drop"><button type="button" id="pickfile" class="btn">Datei wählen</button><input type="file" id="file" multiple hidden accept=".mid,.midi,.kar,.musicxml,.mxl,.xml,.pdf,.cho,.crd,.chopro,.chordpro,.pro,.txt,audio/midi,text/plain"><p>Noten als PDF, MIDI oder MusicXML, dazu ChordPro und Text. Du kannst Dateien auch hierher ziehen oder den Liedtext unten einfügen.</p></div>
 <section id="net"><label class="label" for="n-q">Online suchen</label><div class="row" id="n-row"><input id="n-q" type="search" maxlength="120" placeholder="Interpret und Titel" autocomplete="off" enterkeyhint="search"><button type="button" id="n-go" class="btn">Suchen</button></div>
 <p class="hint" id="n-info" role="status"></p>
 <div id="n-res" class="two" hidden><div><h3 class="label">Liedtext</h3><div id="n-l"></div></div><div><h3 class="label">MIDI</h3><div id="n-m"></div></div></div>
@@ -229,16 +229,22 @@ function scoreText({notes,lyr,harm,bars,end}){
   if(!lyr.length){let n=bars.filter(b=>b.t<end-1e-6).length;const rows=barLine(harm,bars,0,Math.max(1,n)),out=[];rows.forEach((r,i)=>{if(i&&i%4===0)out.push('');out.push(r)});return out.join('\n')}
   const barAt=t=>{let i=0;while(i<bars.length-1&&bars[i+1].t<=t+1e-6)i++;return i},b0=barAt(lyr[0].t),h0=barAt(harm[0].t),out=[];
   let cs=harm;if(b0-h0>=2){out.push('{c:Intro}',...barLine(harm,bars,Math.max(h0,b0-8),b0),'');const on=harm.filter(h=>h.t<=bars[b0].t+1e-6).at(-1);cs=[{t:bars[b0].t,c:on.c},...harm.filter(h=>h.t>bars[b0].t+1e-6)]}
+  // Mindestens zwei Takte ohne Gesang stehen als eigene Taktzeilen, einzelne Akkorde am Ende der alten Zeile
   const own=lyr.some(l=>l.br);let line='',start=null,pend=[],ci=0,last=null;
+  const solo=(from,to)=>{if(to-from<2)return false;flush();if(out.length&&out.at(-1)!=='')out.push('');out.push(...barLine(harm,bars,from,to),'');while(ci<cs.length&&cs[ci].t<(bars[to]?.t??Infinity)-1e-6)ci++;return true};
+  const tail=t=>{while(ci<cs.length&&cs[ci].t<t-1e-6)line=line.trimEnd()+' '+chordText(cs[ci++].c)};
   const flush=()=>{if(line.trim())out.push(line.trim());line='';start=null};
   for(const l of lyr){const bar=barAt(l.t);
+    // Akkorde, die noch im Takt der letzten Silbe wechseln, bleiben in deren Zeile
+    if(last!=null){const from=barAt(last)+1;if(bar-from>=2){tail(bars[from].t);if(solo(from,bar)){const on=harm.filter(h=>h.t<=bars[bar].t+1e-6).at(-1);if(on&&!(cs[ci]&&cs[ci].t<=bars[bar].t+1e-6))pend.push(on.c)}}}
     if(l.gap)out.at(-1)!==''&&(flush(),out.push(''));
-    if(own?l.br:(start!=null&&/\s$/.test(line)&&(bar-start>=4||l.t-last>bars[bar].len*3)))flush();
+    if(own?l.br:(start!=null&&/\s$/.test(line)&&(bar-start>=4||l.nl&&bar-start>=2||l.t-last>bars[bar].len*3))){tail(bars[bar].t);flush()}
     if(start==null)start=bar;
     while(ci<cs.length&&cs[ci].t<=l.t+bars[bar].len*.3)pend.push(cs[ci++].c);
     pend.forEach((c,i)=>{line+=(i?' ':'')+chordText(c)});pend=[];line+=l.s;last=l.t}
-  while(ci<cs.length)pend.push(cs[ci++].c);if(pend.length)line+=' '+pend.slice(0,4).map(chordText).join(' ');
-  flush();return out.join('\n')}
+  const from=barAt(last)+1,to=bars.filter(b=>b.t<end-1e-6).length;tail(bars[from]?.t??Infinity);
+  if(!solo(from,to))tail(Infinity);
+  flush();while(out.at(-1)==='')out.pop();return out.join('\n')}
 
 function decodeText(b){try{return new TextDecoder('utf-8',{fatal:true}).decode(b)}catch{return new TextDecoder('windows-1252').decode(b)}}
 function readMidi(buf){const v=new DataView(buf),u=new Uint8Array(buf);let p=0;const tag=()=>String.fromCharCode(u[p],u[p+1],u[p+2],u[p+3]);
@@ -326,11 +332,11 @@ function cleanText(raw){let rows=raw.replace(/\r\n?/g,'\n').replace(/\u00a0/g,' 
 async function importFile(file){if(file.size>8e6)throw Error('Die Datei ist zu groß.');
   const buf=await file.arrayBuffer(),base=file.name.replace(/\.[^.]+$/,'').replace(/_/g,' '),h=new Uint8Array(buf.slice(0,4)),sig=String.fromCharCode(...h);
   // Rohdaten hängen zum Zusammenführen am Ergebnis, werden aber nicht gespeichert
-  const done=r=>{const m={...r,score:{...r.score}},x=conv(r);return Object.defineProperty(x,'midi',{value:m})},conv=r=>{if(!r.score.harm?.length&&r.score.notes.length)r.score.harm=detect(r.score.notes,r.score.bars,r.score.end);return{title:r.title||base,artist:r.artist||'',text:scoreText(r.score),mel:melodyOf(r.score,r.hint),capo:0,tune:0,note:r.guess?'Die Akkorde sind aus den Noten geschätzt. Hör sie dir gegen und ändere, was nicht passt.':''}};
+  const done=r=>{const m={...r,score:{...r.score}},x=conv(r);return Object.defineProperty(x,'midi',{value:m})},conv=r=>{if(!r.score.harm?.length&&r.score.notes.length)r.score.harm=detect(r.score.notes,r.score.bars,r.score.end);return{title:r.title||base,artist:r.artist||'',text:scoreText(r.score),mel:melodyOf(r.score,r.hint),capo:0,tune:0,note:r.note||(r.guess?'Die Akkorde sind aus den Noten geschätzt. Hör sie dir gegen und ändere, was nicht passt.':'')}};
   if(sig==='MThd'||sig==='RIFF')return done(readMidi(buf));
   if(sig.startsWith('PK'))return done(readXml(await unzipXml(buf)));
-  if(sig.startsWith('%PDF'))throw Error('PDF geht nicht direkt. Markiere den Text im PDF, kopiere ihn und füge ihn hier ein.');
-  const s=decodeText(new Uint8Array(buf));if(s.includes('\0'))throw Error('Dieses Format kennt die App nicht. Es gehen MIDI, MusicXML, ChordPro und Text.');
+  if(sig.startsWith('%PDF'))return done(await readPdf(buf));
+  const s=decodeText(new Uint8Array(buf));if(s.includes('\0'))throw Error('Dieses Format kennt die App nicht. Es gehen PDF, MIDI, MusicXML, ChordPro und Text.');
   if(/<score-partwise/.test(s))return done(readXml(s));
   const c=cleanText(s);return{title:c.title||base,artist:c.artist,text:c.text,mel:'',capo:c.capo||0,tune:c.tune||0,note:''}}
 </script>
@@ -569,6 +575,337 @@ function mergeSong(midi,lines,voice,from){const {score,voices}=midi,sec=midi.sec
   const N=best.v.L,lyr=[];lines.forEach((l,i)=>spread(N,best.r.start[i],best.r.start[i+1]??N.length,l.syl).forEach(([j,s],k)=>lyr.push({t:N[j].t,s,br:k===0&&i>0,gap:k===0&&i>0&&!!l.gap})));
   const sc={...score,lyr};sc.harm=score.harm?.length?score.harm:detect(score.notes,score.bars,score.end);
   return{text:scoreText(sc),mel:melodyOf(sc,new Set([best.v.v]),best.v.v),voice:best.v.v,from:best.r.start[0],starts:N.map((n,j)=>({j,t:n.s,gap:n.gap})).filter(x=>x.j<16||x.gap>.25||x.j===best.r.start[0]).slice(0,40),lyr}}
+</script>
+<script id="pdf">
+// Noten-PDF lesen: Zeichen und Linien aus dem PDF holen, Notenzeichen an ihrer Form erkennen,
+// Takte zusammensetzen und Wiederholungen ausschreiben. Nur für PDFs aus Notenprogrammen, nicht für Scans.
+// Vergleichsformen je Zeichen: Breite, Höhe, Unterkante (Hundertstel Linienabstand) und ein 12x12-Raster.
+const SHAPES=Object.fromEntries('gc:268 702 -263 1c01c800800a893cfe7201e0078044064018,249 685 -253 3c0380008202c91cfe7201e007808c0c0030,273 744 -276 1c01c0008002881cfe6201e0078044020018,266 627 -224 0c006003073cd2367f3c00c00e00b00a0060;g8:268 790 -351 0a00d01c800840ac93c7e3a007004c064018,256 804 -359 0700d01c000808ac93e7e3a007004c044038,273 860 -392 0200903c0000048881cfe7000f004c06001c,266 740 -336 1000c00c00207f8d2267f1c00e00b00b0060,250 783 -351 0300103c800820ad91cfe3800f0098080070;fc:276 359 -254 0003000c006003003801b718f18e184331e0,266 347 -247 c003000c0060030038019718f1cf1841b1e0,265 319 -218 0001800c003003001801d60cf0cf1d419060,283 334 -234 00018004007003001801b71871871943b060,310 285 -198 7c0fe007001800860af0af08f187383f90f1,266 320 -218 c001800e007003801801d01cf0cf1d419160;cc:280 405 -202 d24d67d03d03d66de0de0d66d03d03d67d24,251 385 -192 c6cde7d43d03d46dc0dc0d46d03d43de7c6c,257 406 -203 d20d63d03d03d62dc0dc0d62d03d03d63d20,262 409 -204 d04d63d23d03d26d40d40d26d03d23d63d04,292 434 -217 478dc6c03c07ceedc8dc0d66d07dc7dc6c1c;n1:118 100 -50 3c07f0ff8ffcffeffefff7ff3ff3ff1fe07c,130 106 -53 3e07f0ffcffcffefff7ff7ff3ff1ff0fe03c,134 131 -66 3c07e0ff8ffcffcffe7ff7ff3ff1ff0ff03c;n2:118 100 -50 3e07f8c7c81e80ec06e037017813e31fe07c,130 106 -53 3e07f0cfc83cc0ec07e037033c13f30fe03c,126 108 -54 3e07f887cc3ec1ee0ff077837c33e11fe07c,131 106 -54 3e07f887c83e80ec07e037017c13e11fe07c,134 140 -70 3e07f8ffcffec0ec07e037877ff3fe0fe038;n4:169 100 -50 1f83cc786f07f07e07e07e0fe0e61e31c0f0,149 108 -54 1f83dc78ef07f07f07e0fe0fe0f71e3bc1f8,182 108 -54 0f038c78e706f07e07e0fe0f60e71e31c0f0,168 106 -53 0f839c70e70ff0ff0ff0ff0ff0e71e3bc1f0,152 140 -74 1e07f8ffcffee0e60760778f3ff1ff1fe078;sharp:100 279 -139 30030cb0cffc3ff30db0cffc3ff30f30c00c,98 267 -133 30030c30cfff33f30c30cfccfff30c30c00c,96 310 -155 108108108ff83ff108108ffc3ff108108108,95 273 -136 304304f04fff3ff304304ffcfff30f304004,165 307 -154 080090ff0ffe0ff0d06d07fe0ff050010010;flat:90 246 -70 600fe0c3cc0ee0fffec00c00c00e00e00e00,81 252 -70 f00cf0c1cc0fc0fffec00c00c00c00c00c00,80 249 -66 e00dc0c78c1ec1fdfec00c00c00c00c00c00,84 236 -63 c009c083881ec1fffe800800800800800800,83 272 -83 e00fe0ffce1e6077ff7fe600600700700600;nat:67 270 -134 007007007ffffffe07e07ffffffe00e00e00,68 259 -129 003003003fffc3fc03c03fc3fffc00c00c00,66 302 -150 003003003fffdffc03c03ffffffc00c00c00,85 367 -182 006006006006ffee06c07fffe1f600600600;xs:99 101 -50 f0ef0ff0ff9f1f80600601f8f9ff1ff0ff0f,110 110 -55 f0ff0ff0ff0f090060060090f0ff0ff0ff0f,115 127 -64 200707fcffff7ff1fe3fc3fe7ff79f60f006;bb:164 245 -70 c20f389e68e3863fff860860860860860860,148 252 -70 c30b2c8e68e38e3fff820820860860860860,148 249 -66 c20a189ce8c78e7ffe800800800800800800,174 236 -63 820e289a69e39e3fbf820820820820820820,144 266 -88 c00f70ff8cecce6fe3fff43e420420c20020;r1:113 58 -54 ffffffffffffffffffffffffffffffffffff,130 54 -52 ffffffffffffffffffffffffffffffffffff,132 50 -50 ffffffffffffffffffffffffffffffffffff,200 54 -48 ffeffffffffffffffffffffffffffffff7fe;r4:108 299 -150 0e0780fc07fc0701e07f03f80fc0f81c0300,94 293 -132 0c0380f827fc0601c0ff07fc1fc0700c0200,89 292 -146 060380f80ff003c0f87f01f80fc0fe0f0300,100 298 -144 080700fc27fc0701e07f01f80fc0700c0100,105 332 -166 180700f03ffe7f80701fc3fe0fc0701e0300;r8:99 170 -100 0e00e007007003803801c00c3ceffefc7781,110 184 -102 0400600200300100080080047f4fcefc2781,103 166 -79 02003001001801800800c1e47fefe6fe37c0,106 186 -99 06003001001800800c0041847fafe6fe13c0,116 208 -104 04006003003001801838cffcffeffe71f303;r16:128 272 -200 3801c00c00600707f0f9820800c0061fe1e1,137 284 -203 0800400200200107d0f9870c0040f21e61e1,133 265 -177 0c0040020020010fb8f882040040fe1f31f0,133 290 -204 040040020010010fe8fc83840001f21f31f0,133 229 -131 060060030ff0ff0f386181cc3fc3fe3df1c7;r32:145 370 -200 1800c0060060ff02300183f81cc00607e0f3,156 387 -203 080040040020fb06100083e81c40020f20f1,162 363 -177 0800800403e0f200100083e81c400207a071,159 389 -202 080040040020f907000083e81c40020fa0f0,139 392 -199 0801c00e00e0ff0fb80187fc7dc1c63fe1e7,160 365 -187 080080040320f206100083e81c400207a079;u1:106 328 -324 00600300300300600c0380e0fc0f00e00c00,116 332 -327 00400200300300300601c0f0fc0f00c00800,100 296 -298 03000c00600300300300e078fe0f00c00800,106 314 -302 00000100100100100200c070fc0f00c00800,104 328 -328 01c00e00300300700e07c1f07c0e00c00c00,114 308 -302 01000c00200300300300e038fe0f80e00c00;d1:122 329 -6 c00e00f00fc00f001800c006003003003002,124 332 -5 800c00f00fc00f001c00600300300300600c,114 296 2 800e00f80fe003c006003003003002004008,114 330 -14 800c00f00fc0070008002001001001000000,104 328 0 c00c00e007c01f007c00e00700300300e01c,126 308 -6 800e00f80ff001c006003003003002004018;u2:112 326 -325 00300300300600e033fc3e0ec78fc0e00c00,112 333 -328 00400600600601f0f3f86c38fe0f00e00c00,100 337 -339 01800600300300603bfc3e0681cfe0f00800,118 356 -338 000001001002004031fc1e06838fc0e00800,131 328 -328 00200300701f07b0f33ce73cff0f80e00400,114 358 -352 01000400200300300fff3f83c1cfe0f00c00;d2:116 328 -4 c00e00fc0c78e06fc303b00e002003003003,124 332 -10 800c00f00fe0c3cf063e303f00700300200c,113 296 2 800e00f808f0e0cf823f100f002003001002,128 374 -4 800e00fe0c0cf820f100c002001001001002,131 328 0 c00e00f80ff073c3ce0f307b01f007003003,126 366 -6 c00f00fe0c1cf86ff300f003003003006018;u3:104 384 -325 00300300300e073f86c1efc3e0cff0f00c00,112 403 -328 00400600601f0f3f0fc73f8ec70f80e00c00,100 440 -402 00c00200300301ffe3e0fff3f06c38f80c00,119 431 -333 000001001006039fc1e0dfe1e068f0f00800,107 399 -340 00200300701e1fe7cec3effef1cff0f00c00,114 439 -346 01800600300300ffe3e07ff3f06c78f80c00;d3:109 394 -69 c00f00fe0e0cfc3c3af061e300e003003006,124 408 -86 800c00fc0c78f06df3e0f7e301f003003004,114 396 -38 800f809f0e0efe3c1ff83079007003003006,129 445 -89 800f00c70f02c71e061e100c002001001000,108 399 -68 c00f00ff0f9cff6e3e7ce0fe01e007003002,126 448 -82 c00f80cf8f06ff3e07fe300f003003002008;dot:40 40 -20 0f03fc7fe7feffffffffffff7fe7fe3fc0f0,50 50 -25 0f03fc7fe7feffffffffffff7fe7fe3fc0f0,38 46 -23 fe0ffeffefffffffffffffffffffff7ff07e;rep:40 141 127 3fcfff7fe0000000000000000007fefff3fc,58 160 116 7f0ffeffffff1fc0000000007fc7fe7fe3fc;C:168 200 -100 0f8386702701f01f00f00f1e71e70e3860f0,185 206 -102 1f8302702f00f00f00f06f0ff1f70f30e1f8,164 187 -93 0f8302700601e00e00e00e0660f70f3060f8,226 237 -119 3e07f0ffcc0ec06ce3df15f06d83981f8070;cut:167 288 -144 0400401c8742f41f40f4cf5e74e1c4040040,185 306 -150 0600603ec762f60f60f6ef7f76e1fc060060,164 315 -158 020020020320621e20e2062e32e020020020,166 315 -165 0200200603a4721f20f20f3f72f1e0020020,270 550 -275 0200200203e0e3e82147833c0fc000060030;segno:218 314 -11 41823a1311836de0fc3f0796c18ccc5c4382,262 348 0 43c272101083e9f47c3e0797c108484e43c2,194 280 -13 03c472202106c8c0781e03136084044e23c0,208 278 -4 43c46326310749e4f81f0796e08c64c627c3,319 348 -26 8004f02881082982701ec1941880fc022001,194 278 -139 43c272302106c9c0781e039360840c4e43c2;coda:384 422 -63 0000000f010830c36e36e30c10c0f8060000,298 339 -45 00006019830c20476e76e20430c198060000,183 225 -31 0400601d834c34c76e76e34c34c1f8060040,217 256 -31 00006019830c30c76e30c30c30c198060000,552 493 -78 0000000f011800822c7ff1280f8020020020,186 253 -126 0600f01f836c36c76e76e36c36c1f80f0060;p3:118 153 -3 7e0c38e1ce1c01c03c0f800e1cf1c718f07c,112 148 -3 3f0c3cf1ef1e01e01c0f800e1cf3c718f0fc,101 129 -3 3e0e38e1ce1c01c0380fc00e0c71c70c607c,130 196 -8 1f07fcffee06c030e70ff07e0387fc7fe3ff;t0:172 200 -100 0f039c79e70ef0ff0ff0ff0f70e70e39c0f0,150 204 -102 0f039c70e70ef0ff0ff0ff0f70e70e39c0f0,152 174 -87 0f030c70e70ef0ff0ff0ff0f70e70e30c0f0,197 287 -143 1f838c706607e07e07e07e07e0670e38c1f8;t1:118 200 -100 3ff0fc0fc0fc0fc0fccfc6fc3fc1fc1fc0fc,128 195 -97 7ff0f80f80f80f80f80f8cf86f83f81f80f8,102 168 -84 3ff0fc0fc0fc0fc0fc0fccfc6fc3fc1fc0fc,106 194 -97 3ff0fc0fc0fc0fc0fccfc4fc2fc1fc1fc0fc,105 292 -146 03e03e03e03e03f01f01f01f01f01ffff03e,114 194 -97 3ff0fc0f80f80f80f88f8cf86f83f81f80f8;t2:162 204 -103 c3cffe7ff3f10c007803ef1ff8ff0f61e3f8,145 195 -97 c38c7effe7833810f003c79ef9ff8f71e1fc,135 174 -87 83cffe7ff7401c007803c01e70e79e73e1f8,156 198 -99 878ffc7fe3e218007031e78ff8f70f61e17c,256 304 -151 4007fe7e33011800c0060030c106103f01f0,150 194 -97 83cffe7ff3401c007803c01e71ef1e71e3f8;t3:152 200 -100 3f8f1ef9ff8f71f03e1f831ef9ef8e71e1f8,140 195 -98 3f861ef1ff0f61f03e3fc61ef0ff0f61e3f8,121 174 -87 1f871ef0f70f01e03c0f801c71ff0ff1e3f8,208 314 -157 3f0ffcc060020020fe0fc03001800effffff,135 194 -97 3f8f1ef0f70f01f03e0f801e70ff0ff1e3fc;t4:172 200 -100 0fe03c03cfffe7c63c33c19c1cc1e00f00f8,171 199 -99 1ff078078fff6787783b83d81e01e01f01f0,138 168 -84 07f03e03cfff43c23c13c1dc0ec0f40f80fc,159 196 -96 07e03c03cfff43c23c33c19c1ec0f40f00f8,245 392 -196 008008008008c38fff6083081880c0040020;t5:145 199 -100 3f8f3ef9ff9f79f01f43e5f84007f87fc7fe,139 196 -98 3f871ef8ff8f70fe0ff1e7f84007f07fc7fe,121 171 -87 1f873ef1ef0f00f00f01e7f84007f87fe78f,137 200 -99 3f871cf8ef8f30f01e63c4f04007f87fe7ff,225 311 -156 7c0ff041800800c01c1f81f01c00f007f003,135 194 -97 3f8f1ef1f70f00f01e43c7f04005f87fe79f;t6:158 200 -100 1f839e70ff0ff8ff9effcf0071c79e39e0fc,140 174 -87 0f838e78f78ff8ff8eff8f0070e78e38e0fc,218 290 -145 1f07fc5868c38e3c3fc0e6003001c00fc03c;t7:160 200 -100 1f01f80f80f807801c00c81687efffff31e1,140 200 -100 1f80f807807803801c00cc06c7efffff39c1,130 172 -84 3e01e01f00f00f007803c00c8068feffffe1,164 202 -101 1e01f01f00f007803800c00483ecfeffb1e1,229 276 -138 1801801c00c00e006007003801800c71ec03,145 194 -97 3e03e01f01f00f007803c00c8068feffffe1;t8:158 207 -104 3f860ec07c0f63f3ff7fc7eef06e026061f8,151 198 -99 1f879ee07c07c1f7fe3fc7e6f0770670e1f8,144 174 -87 1f870ec0fc0fc3f6fe3fc7ee7c670630c1f8,194 342 -171 3f0ffce06c037033ef7fec0880ce0c7f81f0,160 194 -97 1f870ee0fc0fc3f6fe3fc7ee78670630c1f8;t9:158 200 -100 3f079c79e38e00f3ff79ff1ff0ff0e79c1f8,140 174 -87 3f071c71e70e00f1ff71ff1ff1ef1e71c1f0,190 337 -168 7c0ff081880c0060423fb60f4036037fe1f8'.split(';').map(r=>{const i=r.indexOf(':');return[r.slice(0,i),r.slice(i+1).split(',').map(e=>{const [w,h,y,s]=e.split(' ');return{w:w/100,h:h/100,y:y/100,s}})]}));
+const POP=[...Array(16).keys()].map(n=>(n&1)+(n>>1&1)+(n>>2&1)+(n>>3));
+const boxOf=P=>{let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const p of P)for(const q of p){a=Math.min(a,q[0]);c=Math.max(c,q[0]);b=Math.min(b,q[1]);d=Math.max(d,q[1])}return[a,b,c,d]};
+// y zeigt nach oben, gefüllt wird nach der Nonzero-Regel
+function raster(polys,[x0,y0,x1,y1]){const N=12,S=3,w=(x1-x0)||1e-6,h=(y1-y0)||1e-6,cnt=new Uint8Array(N*N);
+  for(let r=0;r<N*S;r++){const y=y0+(r+.5)/(N*S)*h,xs=[];
+    for(const p of polys)for(let i=0;i<p.length;i++){const a=p[i],c=p[(i+1)%p.length];if((a[1]<=y)!==(c[1]<=y))xs.push([a[0]+(y-a[1])/(c[1]-a[1])*(c[0]-a[0]),c[1]>a[1]?1:-1])}
+    xs.sort((a,b)=>a[0]-b[0]);let k=0,wn=0;
+    for(let q=0;q<N*S;q++){const x=x0+(q+.5)/(N*S)*w;while(k<xs.length&&xs[k][0]<=x)wn+=xs[k++][1];if(wn)cnt[(r/S|0)*N+(q/S|0)]++}}
+  let s='';for(let i=0;i<N*N;i+=4){let v=0;for(let j=0;j<4;j++)v=v*2+(cnt[i+j]*2>S*S?1:0);s+=v.toString(16)}return s}
+// Form erkennen: {k Zeichen, small Stichnote oder kleiner Schlüssel, y Grundlinie}
+function shapeOf(polys,sp){const b=boxOf(polys),w=(b[2]-b[0])/sp,h=(b[3]-b[1])/sp;if(w<.25||h<.25||w>6||h>9)return null;let sig=null,best=null,bs=.5;
+  for(const k in SHAPES)for(const t of SHAPES[k])for(const z of /^(sharp|flat|t\d)$/.test(k)?[1,.68,.5]:[1,.68]){const a=w/t.w/z,c=h/t.h/z;if(a<.8||a>1.25||c<.8||c>1.25)continue;
+    sig??=raster(polys,b);let i=0,u=0;for(let j=0;j<36;j++){const p=parseInt(sig[j],16),q=parseInt(t.s[j],16);i+=POP[p&q];u+=POP[p|q]}
+    const s=i/u-Math.abs(Math.log(a))*.25-Math.abs(Math.log(c))*.25;if(s>bs){bs=s;best={k,small:z<1,oy:b[1]-t.y*z*sp,s}}}
+  // Fähnchen und Pausen sind dünn und geschwungen: hier zählt, ob in der Nachbarzelle etwas liegt
+  if(!best&&sig){const bits=h=>[...h].flatMap(c=>{const v=parseInt(c,16);return[v>>3&1,v>>2&1,v>>1&1,v&1]}),A=bits(sig),miss=(a,b)=>{let n=0,all=0;for(let i=0;i<144;i++)if(a[i]){all++;const x=i%12;if(!(b[i]||x&&b[i-1]||x<11&&b[i+1]||b[i-12]||b[i+12]))n++}return n/all};
+    let bm=.16;for(const k in SHAPES)if(/^[ud]\d|^r[4813]/.test(k))for(const t of SHAPES[k]){const a=w/t.w,c=h/t.h;if(a<.8||a>1.25||c<.85||c>1.18)continue;const B=bits(t.s),m=(miss(A,B)+miss(B,A))/2;if(m<bm){bm=m;best={k,small:false,oy:b[1]-t.y*sp,s:.6-m}}}}
+  return best}
+
+let pdfLib=null;
+function loadPdf(){return pdfLib??=new Promise((ok,no)=>{if(globalThis.pdfjsLib)return ok(globalThis.pdfjsLib);const s=document.createElement('script');s.src='vendor/pdf.js';
+  s.onload=()=>globalThis.pdfjsLib?ok(globalThis.pdfjsLib):s.onerror();s.onerror=()=>{pdfLib=null;s.remove();no(Error('Der PDF-Import ist hier nicht verfügbar. Er läuft nur in der GitHub-Version der App.'))};document.head.append(s)})}
+
+// Eine Seite in Buchstaben, waagerechte und senkrechte Linien und gefüllte Flächen zerlegen. y zeigt nach oben.
+async function pdfPage(page,lib){const O=lib.OPS,list=await page.getOperatorList(),T=lib.Util.transform,ap=(m,x,y)=>[m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5]];
+  const v=page.getViewport({scale:1}).transform,chars=[],hl=[],vl=[],fills=[],curves=[];let images=0;
+  const get=k=>{const o=k.startsWith('g_')?page.commonObjs:page.objs;try{return o.has(k)?o.get(k):null}catch{return null}};
+  // Betrachter-Koordinaten zeigen nach unten, hier umgedreht
+  let g={m:[v[0],-v[1],v[2],-v[3],v[4],-v[5]],lw:1,font:null,fs:1,cs:0,ws:0,hs:1,ld:0,rise:0},st=[],tm=[1,0,0,1,0,0],lx=0,ly=0,x=0,y=0,path=null;
+  const bez=(p,a,b,c,d)=>{for(let i=1;i<=8;i++){const t=i/8,u=1-t;p.push([0,1].map(k=>u*u*u*a[k]+3*u*u*t*b[k]+3*u*t*t*c[k]+t*t*t*d[k]))}};
+  const line=(a,b,w)=>{const dx=Math.abs(a[0]-b[0]),dy=Math.abs(a[1]-b[1]);
+    if(dy<=.02*dx+.05&&dx>w)hl.push({x0:Math.min(a[0],b[0]),x1:Math.max(a[0],b[0]),y:(a[1]+b[1])/2,w});
+    else if(dx<=.02*dy+.05&&dy>w)vl.push({x:(a[0]+b[0])/2,y0:Math.min(a[1],b[1]),y1:Math.max(a[1],b[1]),w});
+    if(w>1&&dx>w)fills.push({P:[[[a[0],a[1]-w/2],[a[0],a[1]+w/2],[b[0],b[1]+w/2],[b[0],b[1]-w/2]]],quad:true})};
+  const paint=(fill,stroke)=>{if(!path)return;const k=Math.sqrt(Math.abs(g.m[0]*g.m[3]-g.m[1]*g.m[2])),P=path.filter(s=>s.p.length>1);
+    if(stroke)for(const s of P){if(fill&&s.p.length>2)continue;/* Rand einer Fläche */if(s.curved)curves.push(s.p);else{const p=s.closed?[...s.p,s.p[0]]:s.p;for(let i=1;i<p.length;i++)line(p[i-1],p[i],g.lw*k)}}
+    if(fill){const box=P.map(s=>boxOf([s.p])),plain=P.every(s=>!s.curved&&s.p.length<=5);
+      (plain?P.map(s=>[s]):[P]).forEach(Q=>{const pp=Q.map(s=>s.p);if(!pp.length)return;const b=boxOf(pp),w=b[2]-b[0],h=b[3]-b[1];
+        if(h<1.2&&w>4*h)hl.push({x0:b[0],x1:b[2],y:(b[1]+b[3])/2,w:h});else if(w<1.9&&h>3*w)vl.push({x:(b[0]+b[2])/2,y0:b[1],y1:b[3],w});else fills.push({P:pp,quad:plain})})}
+    path=null};
+  const glyphPath=(font,ch)=>{const c=get(font.loadedName+'_path_'+ch);if(typeof c!=='string')return null;const P=[];let p=null,z=[0,0];
+    for(const m of c.matchAll(/([MLCQZ])([^MLCQZ]*)/g)){const a=(m[2].match(/-?[\d.]+(?:e[-+]?\d+)?/g)||[]).map(Number),e=a.slice(-2);
+      if(m[1]==='M')P.push(p=[e]);else if(m[1]==='L')p?.push(e);else if(m[1]==='C'&&p)bez(p,z,[a[0],a[1]],[a[2],a[3]],e);
+      else if(m[1]==='Q'&&p){const k=v=>[0,1].map(i=>v[i]+2/3*(a[i]-v[i]));bez(p,z,k(z),k(e),e)}
+      if(e.length)z=e}
+    return P.length?P:null};
+  let run=false;const show=gl=>{const f=g.font;if(!f)return;const fm=f.fontMatrix||[.001,0,0,.001,0,0],dir=g.fs<0?-1:1,fs=Math.abs(g.fs);
+    for(const c of gl){if(typeof c==='number'){x-=c*g.fs/1000*g.hs;continue}
+      const m=T(T(g.m,tm),[g.hs*dir,0,0,1,x,y+g.rise]),adv=(c.width*fm[0]*fs+g.cs+(c.isSpace?g.ws:0))*g.hs*dir,o=ap(m,0,0),e=ap(T(T(g.m,tm),[1,0,0,1,x+adv,y+g.rise]),0,0);
+      const size=Math.hypot(m[2],m[3])*fs;f.gp??=new Map;let G=f.gp.get(c.fontChar);if(G===undefined){G=glyphPath(f,c.fontChar);f.gp.set(c.fontChar,G)}
+      chars.push({run,t:c.unicode||'',x:o[0],x1:e[0],y:o[1],s:size,f,flat:Math.abs(m[1])<.01*Math.abs(m[0]),P:G&&c.unicode!==' '?G.map(p=>p.map(q=>ap(m,q[0]*fs,q[1]*fs))):null});run=false;x+=adv}};
+  for(let i=0;i<list.fnArray.length;i++){const a=list.argsArray[i];switch(list.fnArray[i]){
+    case O.save:st.push({...g});break;case O.restore:if(st.length)g=st.pop();break;case O.transform:g.m=T(g.m,a);break;
+    case O.paintFormXObjectBegin:st.push({...g});if(a[0])g.m=T(g.m,a[0]);break;case O.paintFormXObjectEnd:if(st.length)g=st.pop();break;
+    case O.setLineWidth:g.lw=a[0];break;
+    case O.beginText:run=true;tm=[1,0,0,1,0,0];x=y=lx=ly=0;break;case O.setCharSpacing:g.cs=a[0];break;case O.setWordSpacing:g.ws=a[0];break;case O.setHScale:g.hs=a[0]/100;break;
+    case O.setLeading:g.ld=-a[0];break;case O.setTextRise:g.rise=a[0];break;case O.setFont:g.font=get(a[0]);g.fs=a[1];break;
+    case O.setTextMatrix:run=true;tm=a.length>1?a:a[0];x=y=lx=ly=0;break;case O.moveText:run=true;x=lx+=a[0];y=ly+=a[1];break;
+    case O.setLeadingMoveText:g.ld=a[1];x=lx+=a[0];y=ly+=a[1];break;case O.nextLine:x=lx;y=ly+=g.ld;break;
+    case O.showText:show(a[0]);break;
+    case O.constructPath:{path??=[];let j=0,p=path.at(-1),c=null;const d=a[1],pt=(x,y)=>ap(g.m,x,y);
+      for(const op of a[0]){if(op===O.rectangle){const [X,Y,W,H]=d.slice(j,j+4);j+=4;path.push({p:[pt(X,Y),pt(X+W,Y),pt(X+W,Y+H),pt(X,Y+H)],closed:true});p=null}
+        else if(op===O.moveTo){p={p:[pt(d[j],d[j+1])]};j+=2;path.push(p)}else if(op===O.lineTo){p?.p.push(pt(d[j],d[j+1]));j+=2}
+        else if(op===O.closePath){if(p)p.closed=true}
+        else{const n=op===O.curveTo?6:4,q=[];for(let k=0;k<n;k+=2)q.push(pt(d[j+k],d[j+k+1]));j+=n;if(!p)continue;const s=p.p.at(-1);p.curved=true;
+          if(op===O.curveTo)bez(p.p,s,...q);else if(op===O.curveTo2)bez(p.p,s,s,...q);else bez(p.p,s,q[0],q[1],q[1])}}
+      break}
+    case O.fill:case O.eoFill:paint(true,false);break;case O.stroke:case O.closeStroke:if(list.fnArray[i]===O.closeStroke)path?.forEach(s=>s.closed=true);paint(false,true);break;
+    case O.fillStroke:case O.eoFillStroke:case O.closeFillStroke:case O.closeEOFillStroke:paint(true,true);break;
+    case O.endPath:path=null;break;
+    case O.paintImageXObject:case O.paintInlineImageXObject:case O.paintImageMaskXObject:images++;break}}
+  return{chars,hl,vl,fills,curves,images}}
+
+// Fünf Linien mit gleichem Abstand sind ein Notensystem, sechs eine Tabulatur
+function staves({hl}){const L=[];
+  for(const l of hl.filter(l=>l.x1-l.x0>8&&l.w<1.3).sort((a,b)=>b.y-a.y||a.x0-b.x0)){const o=L.findLast(o=>Math.abs(o.y-l.y)<.9&&l.x0<=o.x1+3&&l.x1>=o.x0-3);if(o){o.x0=Math.min(o.x0,l.x0);o.x1=Math.max(o.x1,l.x1)}else if(!L.some(o=>Math.abs(o.y-l.y)<.9&&l.x0<=o.x1+3&&l.x1>=o.x0-3))L.push({...l})}
+  const W=L.filter(l=>l.x1-l.x0>45),out=[];
+  while(W.length){const a=W.shift(),run=[a];for(;;){const p=run.at(-1),gap=run.length>1?run[0].y-run[1].y:0,n=W.find(l=>Math.abs(l.x0-a.x0)<4&&Math.abs(l.x1-a.x1)<4&&(gap?Math.abs(p.y-l.y-gap)<gap*.12:p.y-l.y>2&&p.y-l.y<14));if(!n)break;run.push(n);W.splice(W.indexOf(n),1)}
+    if(run.length===5)out.push({top:run[0].y,bot:run[4].y,sp:(run[0].y-run[4].y)/4,x0:a.x0,x1:a.x1})}
+  return out.sort((a,b)=>b.top-a.top)}
+
+const FIFTHS=['F','C','G','D','A','E','B'];
+// Seite in Akkoladen mit Takten zerlegen
+function pdfSystems(pg,no){const S=staves(pg);if(!S.length)return{sys:[],text:pg.chars.filter(c=>c.flat),no};const sp0=S.map(s=>s.sp).sort((a,b)=>a-b)[S.length>>1],near=(y,l=S)=>l.reduce((a,b)=>Math.max(0,y-a.top,a.bot-y)<=Math.max(0,y-b.top,b.bot-y)?a:b);
+  // Notenzeichen aus Buchstaben und Flächen
+  const sym=[],text=[],cache=new Map,music=new Map,fill=[];
+  const kind=(c,sp)=>{const k=c.t+c.s.toFixed(1)+'|'+sp.toFixed(2)+(c.f.loadedName||'')+boxOf(c.P).map((v,i)=>i&1?(v-c.y).toFixed(2):(v-c.x).toFixed(2));if(!cache.has(k)){const r=shapeOf(c.P,sp);cache.set(k,r&&{...r,oy:r.oy-c.y})}const r=cache.get(k);return r&&{...r,oy:r.oy+c.y}};
+  for(const c of pg.chars)if(c.P&&c.flat){c.g=kind(c,near(c.y).sp);if(c.g&&!c.g.small&&/^(gc|g8|fc|n1|n2|u1|d1)$/.test(c.g.k)&&c.g.s>.72)music.set(c.f,(music.get(c.f)||0)+1)}
+  for(const c of pg.chars){if(!c.flat)continue;if(c.g&&(music.get(c.f)>1||/^(sharp|flat|t\d)$/.test(c.g.k)&&/^[\u0000-\u001f\ue000-\uf8ff]?$/.test(c.t))){const b=boxOf(c.P);sym.push({...c.g,x:b[0],x1:b[2],y0:b[1],y1:b[3],cy:(b[1]+b[3])/2,c})}else if(!(music.get(c.f)>1)||/^[\d.]$/.test(c.t))text.push(c)}
+  const beams=[],arcs=[],hl=[...pg.hl],vl=[...pg.vl];
+  for(const c of pg.curves)arcs.push([c[0],c.at(-1)]);
+  for(const f of pg.fills){const b=boxOf(f.P),sp=near((b[1]+b[3])/2).sp,w=(b[2]-b[0])/sp,h=(b[3]-b[1])/sp;
+    if(w<.4&&h>1.4){vl.push({x:(b[0]+b[2])/2,y0:b[1],y1:b[3],w:b[2]-b[0]});continue}
+    const p=f.P[0],edge=(x,t)=>{const y=p.filter(q=>Math.abs(q[0]-x)<t).map(q=>q[1]);return[Math.min(...y),Math.max(...y)]};
+    if(f.P.length===1&&w>.7){const straight=f.quad||(()=>{const l=edge(b[0],.35*sp),r=edge(b[2],.35*sp),lm=(l[0]+l[1])/2,rm=(r[0]+r[1])/2;return l[1]-l[0]>.3*sp&&r[1]-r[0]>.3*sp&&p.every(q=>Math.abs(q[1]-(lm+(rm-lm)*(q[0]-b[0])/(b[2]-b[0])))<.45*sp)})();
+      const l=edge(b[0],f.quad?.05*sp:.35*sp),r=edge(b[2],f.quad?.05*sp:.35*sp),t=(l[1]-l[0]+r[1]-r[0])/2/sp;
+      if(straight&&t>.28&&t<.85&&!(w<1.8&&f.quad===false)){beams.push({x0:b[0],x1:b[2],y0:(l[0]+l[1])/2,y1:(r[0]+r[1])/2});if(w>2||h>.7)continue}}
+    const g=shapeOf(f.P,sp);if(g){sym.push({...g,x:b[0],x1:b[2],y0:b[1],y1:b[3],cy:(b[1]+b[3])/2});continue}
+    if(w>1.2&&h<w){const l=edge(b[0],.12*sp),r=edge(b[2],.12*sp);arcs.push([[b[0],(l[0]+l[1])/2],[b[2],(r[0]+r[1])/2]])}}
+  // Senkrechte Linien an derselben Stelle zusammenfassen
+  const V=[];for(const l of vl.sort((a,b)=>a.x-b.x||a.y0-b.y0)){const o=V.findLast(o=>Math.abs(o.x-l.x)<.13*sp0&&l.y0<=o.y1+.25*sp0&&l.y1>=o.y0-.25*sp0);if(o&&o.x>=l.x-.13*sp0){o.y0=Math.min(o.y0,l.y0);o.y1=Math.max(o.y1,l.y1);o.w=Math.max(o.w,l.w)}else V.push({...l})}
+  // Systeme, die links eine gemeinsame Linie haben, gehören zusammen
+  const G=[];S.forEach((s,i)=>{const p=S[i-1];if(p&&V.some(v=>Math.abs(v.x-s.x0)<1.2*sp0&&v.y1>=p.bot-.3*sp0&&v.y0<=s.top+.3*sp0))G.at(-1).push(s);else G.push([s])});
+  const dots=sym.filter(s=>s.k==='dot'&&!s.small),used=new Set;
+  const sys=G.map((ss,gi)=>{const sp=ss[0].sp,q={no,ss,sp,x0:ss[0].x0,x1:ss[0].x1,top:ss[0].top,bot:ss.at(-1).bot,ceil:gi?G[gi-1].at(-1).bot:1e9,floor:G[gi+1]?.[0].top??-1e9};
+    const mine=o=>ss.includes(near(o.cy)),sy=sym.filter(mine);
+    // Notenköpfe und ihre Hälse
+    const heads=sy.filter(o=>/^n[124]$/.test(o.k)),stems=V.filter(v=>v.w<.4*sp&&v.y1-v.y0>1.7*sp&&v.y1-v.y0<15*sp);
+    for(const h of heads){const c=stems.filter(v=>v.y0-.7*sp<=h.cy&&v.y1+.7*sp>=h.cy&&Math.min(Math.abs(v.x-h.x),Math.abs(v.x-h.x1))<.33*sp),std=c.filter(v=>Math.abs(v.x-h.x1)<.33*sp?v.y1>h.cy+1.2*sp:v.y0<h.cy-1.2*sp);h.st=h.k==='n4'?[]:std.length?std:c.slice(0,1)}
+    const taken=new Set(heads.flatMap(h=>h.st));
+    // Taktstriche gehen in jedem System von der ersten bis zur letzten Linie
+    const bl=ss.map(s=>V.filter(v=>v.y1>=s.top-.3*s.sp&&v.y0<=s.bot+.3*s.sp&&!(taken.has(v)&&!(Math.abs(v.y1-s.top)<.2*sp&&Math.abs(v.y0-s.bot)<.2*sp&&ss.length>1))));
+    let bx=bl[0].filter(v=>bl.every(l=>l.some(w=>Math.abs(w.x-v.x)<.8*sp))).map(v=>({a:v.x,b:v.x,n:1}));
+    bx=bx.reduce((o,v)=>{const p=o.at(-1);if(p&&v.a-p.b<1.35*sp){p.b=v.b;p.n++}else o.push({...v});return o},[]).filter(v=>v.a>q.x0+1.5*sp);
+    if(!bx.length||bx.at(-1).b<q.x1-2*sp)bx.push({a:q.x1,b:q.x1,n:1});
+    // Wiederholungspunkte: zwei Punkte über und unter der Mittellinie
+    const mid=ss[0].top-2*sp,rep=[...sy.filter(o=>o.k==='rep'&&Math.abs(o.cy-mid)<.5*sp).map(o=>o.x),...dots.filter(d=>Math.abs(d.cy-mid-.5*sp)<.25*sp&&dots.some(e=>Math.abs(e.x-d.x)<.2*sp&&Math.abs(e.cy-mid+.5*sp)<.25*sp)).map(d=>d.x)].filter(x=>bx.some(b=>Math.abs(x-b.a)<2.2*sp||Math.abs(x-b.b)<2.2*sp));
+    // auch in den unteren Systemen nicht als Verlängerungspunkt zählen
+    for(const d of dots)if(rep.some(x=>Math.abs(x-d.x)<.3*sp)&&ss.some(s=>Math.abs(Math.abs(d.cy-s.top+2*sp)-.5*sp)<.25*sp))used.add(d);
+    // Schlüssel, Vorzeichen und Taktart am Zeilenanfang
+    let head=q.x0;q.staff=ss.map((s,k)=>{const o=sy.filter(o=>near(o.cy)===s).sort((a,b)=>a.x-b.x),cl=o.filter(o=>/^(gc|g8|fc|cc)$/.test(o.k)).map(c=>({x:c.x,x1:c.x1,k:c.k,l:Math.round((c.oy-s.bot)/s.sp)}));
+      const r={s,o,clefs:cl,keys:[],acc:[],times:[]};let cur=cl[0]&&cl[0].x<q.x0+5*sp?cl[0].x1:q.x0,A=o.filter(o=>/^(sharp|flat|nat|xs|bb)$/.test(o.k)&&!o.small);
+      const run=(from,at,lim)=>{const g=[];let c=from;for(const a of A.filter(a=>a.x>=from-.2*sp)){if(a.x-c>lim*sp)break;g.push(a);c=a.x1}if(g.length&&g.every(a=>a.k===g[0].k||a.k==='nat')){const n=g.filter(a=>a.k!=='nat').length;r.keys.push({x:at,n:g.at(-1).k==='flat'?-n:n});A=A.filter(a=>!g.includes(a));return c}return from};
+      const c0=cur;cur=run(cur,q.x0,1.7);if(cur===c0)r.keys.push({x:q.x0,n:0});
+      for(const b of bx.slice(0,-1)){const g=A.filter(a=>a.x>b.b&&a.x<b.b+2.2*sp);if(g.length&&!heads.some(h=>g.some(a=>Math.abs(h.cy-a.cy)<.7*sp+(a.k==='flat'?.4*sp:0)&&h.x>a.x&&h.x-a.x1<2.2*sp)))run(b.b,b.b,2.2)}
+      r.acc=A;const D=o.filter(o=>/^t\d$/.test(o.k)&&!o.small),pair=[];for(const d of D.filter(d=>Math.abs(d.cy-s.top+s.sp)<.4*s.sp)){const e=D.filter(e=>Math.abs(e.cy-s.bot-s.sp)<.4*s.sp&&Math.abs((e.x+e.x1-d.x-d.x1)/2)<1.2*sp)[0];if(e){const p=pair.at(-1);if(p&&d.x-p.x1<.6*sp){p.n=p.n*10+ +d.k[1];p.x1=d.x1}else pair.push({x:d.x,x1:Math.max(d.x1,e.x1),n:+d.k[1],d:+e.k[1]})}}
+      for(const c of o)if(/^(C|cut)$/.test(c.k)&&Math.abs(c.cy-s.bot-2*s.sp)<.4*s.sp)pair.push({x:c.x,x1:c.x1,n:c.k==='C'?4:2,d:c.k==='C'?4:2});
+      r.times=pair.filter(p=>p.n&&p.d);const t0=r.times.find(t=>t.x<cur+4*sp);if(t0)cur=t0.x1;head=Math.max(head,cur);return r});
+    // Ein Taktstrich direkt nach dem Kopf (Wiederholungsanfang) trennt keinen Takt ab
+    let from=head;const starts=[];if(bx.length>1&&!heads.some(h=>h.x<bx[0].a&&h.x>head-.3*sp)&&!sy.some(o=>/^r\d/.test(o.k)&&o.x<bx[0].a)&&bx[0].a-head<4*sp){from=bx[0].b;starts.push(bx.shift())}
+    q.bars=bx.map((b,i)=>{const a=i?bx[i-1].b:from,open=i?bx[i-1]:starts[0];return{q,a,b:b.a,left:i?a:q.x0,rl:rep.some(x=>open?x>open.b&&x<open.b+2.2*sp:x>head-.5*sp&&x<head+1.5*sp),rr:rep.some(x=>x<b.a&&x>b.a-2.2*sp),dbl:b.b-b.a>.3*sp}});
+    q.sy=sy;q.heads=heads;q.stems=stems;q.beams=beams;q.arcs=arcs;q.dots=dots.filter(d=>!used.has(d));q.hl=hl;return q});
+  return{sys,text,sym,no}}
+
+// Buchstaben zu Wörtern verbinden; kleine Kreuze und Bes aus der Notenschrift gehören zu Akkordnamen
+function pdfWords(text,sym){const C=[...text.filter(c=>c.t.trim()).map(c=>({run:c.run,t:c.t,x:c.x,x1:c.x1,y:c.y,s:c.s,it:/ital|obli/i.test(c.f.name||'')||!!c.f.italic,ser:c.f}))];
+  for(const o of sym||[])if(/^(sharp|flat)$/.test(o.k)&&o.c)C.push({t:o.k==='sharp'?'#':'b',x:o.c.x,x1:o.c.x1,y:o.oy,s:o.c.s*.45,acc:o});
+  C.sort((a,b)=>a.x-b.x);const W=[];
+  for(const c of C){const w=W.filter(w=>{const up=c.y-w.y,t=w.s*(c.run?.045:.115);return c.x-w.x1<t&&c.x-w.x1>-w.s*.5&&(c.acc?up>-.2*w.s&&up<.9*w.s&&/^[A-H]$/.test(w.t):Math.abs(up)<(/^[A-H][#b]?m?$/.test(w.t)?.65:.12)*w.s&&c.s<w.s*1.2)}).sort((a,b)=>b.x1-a.x1)[0];
+    if(w){if(c.run)(w.cuts??=[]).push({i:w.t.length,x:c.x});w.t+=c.t;w.x1=Math.max(w.x1,c.x1);if(c.acc)c.acc.name=true}else if(!c.acc)W.push({...c})}
+  return W.map(w=>({...w,t:w.t.replace(/[\ufb00-\ufb06]/g,l=>l.normalize('NFKC')).replace(/\u00a8/g,'\u0308').normalize('NFC').replace(/[♯\ue262]/g,'#').replace(/[♭\ue260]/g,'b').replace(/[\ue000-\uf8ff]/g,'')})).filter(w=>w.t)}
+
+// Takte einer Akkolade lesen: Zeitpunkte aus den Spalten, die in allen Systemen untereinander stehen
+function pdfBars(q,state){const {sp}=q;
+  q.bars.forEach(bar=>{const evs=[];bar.key=[];bar.t3=[];
+    q.staff.forEach((r,k)=>{const {s}=r;
+      const tm=r.times.filter(t=>t.x>bar.left-sp&&t.x<bar.b-2*sp).at(-1);if(tm&&(tm.x<bar.a+5*sp))state.time=[tm.n,tm.d];
+      const key=r.keys.filter(x=>x.x<=bar.a+sp).at(-1).n,ks={};(key>0?FIFTHS.slice(0,key):FIFTHS.slice().reverse().slice(0,-key)).forEach(n=>ks[n]=Math.sign(key));
+      const by=new Map,add=(id,h)=>{if(!by.has(id))by.set(id,[]);by.get(id).push(h)};
+      for(const h of q.heads.filter(h=>h.x>bar.a-.3*sp&&h.x<bar.b)){
+        // Ein Hals zeigt, zu welchem System ein Kopf zwischen den Systemen gehört
+        const v=h.st[0],own=x=>v?Math.min(v.y1,x.top)-Math.max(v.y0,x.bot):-1e9;let best=q.ss.reduce((a,b)=>{const d=x=>Math.max(0,h.cy-x.top,x.bot-h.cy);return own(b)>0||own(a)>0?(Math.max(0,own(b))-d(b)*.9>Math.max(0,own(a))-d(a)*.9?b:a):d(b)<d(a)?b:a});
+        if(best!==s)continue;if(h.st.length)h.st.forEach(v=>add(v,h));else add('w'+Math.round(h.x/sp)+h.k,h)}
+      for(const [v,hs] of by){const st=typeof v==='object'?v:null,h=hs[0],up=st?st.y1-Math.max(...hs.map(h=>h.cy))>Math.min(...hs.map(h=>h.cy))-st.y0:true;let d={n1:1,n2:2,n4:4}[h.k];
+        if(st&&h.k==='n1'){const end=up?st.y1:st.y0,B=[];for(const b of q.beams)if(st.x>b.x0-.35*sp&&st.x<b.x1+.35*sp){const y=b.y0+(b.y1-b.y0)*(st.x-b.x0)/(b.x1-b.x0),in_=up?end-y:y-end;if(in_>-.8*sp&&in_<3.2*sp&&!B.some(z=>Math.abs(z-y)<.4*sp))B.push(y)}
+          let n=B.length;if(!n){const f=q.sy.find(o=>/^[ud]\d$/.test(o.k)&&(!o.small||hs.every(h=>h.small))&&Math.abs(o.x-st.x)<.5*sp&&o.y1>end-1.6*sp&&o.y0<end+1.6*sp);n=f?+f.k[1]:0}d/=2**n}
+        const x1=Math.max(...hs.map(h=>h.x1)),D=q.dots.filter(o=>o.x>x1-.1*sp&&o.x<x1+2.1*sp&&Math.abs(o.cy-h.cy)<.75*sp&&!q.heads.some(z=>z!==h&&z.x>x1&&z.x<o.x));d*=D.some(a=>D.some(b=>b.x-a.x>.3*sp&&Math.abs(a.cy-b.cy)<.2*sp))?1.75:D.length?1.5:1;
+        evs.push({k,x:st?(up?st.x-1.2*sp:st.x):Math.min(...hs.map(h=>h.x)),d,up,small:hs.every(h=>h.small),hs:hs.map(h=>({h,pos:0}))})}
+      for(const o of r.o)if(o.x>bar.a-.3*sp&&o.x<bar.b){let d=null;const m=/^r(\d+)$/.exec(o.k);if(m){d=4/m[1];
+          if(m[1]==='1'){const line=s.bot+Math.round((o.cy-s.bot)/s.sp)*s.sp;d=o.cy<line?4:2;if(Math.abs(o.cy-s.bot-2*s.sp)>3*s.sp||/* Balkenstummel */q.stems.some(v=>v.x>o.x-.3*sp&&v.x<o.x1+.3*sp&&v.y0<o.cy+.4*sp&&v.y1>o.cy-.4*sp))d=null}}
+        if(d){const dn=q.dots.some(p=>p.x>o.x1-.1*sp&&p.x<o.x1+1.6*sp&&Math.abs(p.cy-o.cy)<1.2*sp);evs.push({k,x:o.x,d:d*(dn?1.5:1),rest:true,up:null,hs:[]})}}
+      // Tonhöhen mit Vorzeichen bis zum Taktende
+      const ac={},acc=r.acc.filter(a=>a.x>bar.a-.3*sp&&a.x<bar.b&&!a.name),mineEv=evs.filter(e=>e.k===k&&e.hs.length).sort((a,b)=>a.x-b.x),hs=mineEv.flatMap(e=>e.hs).sort((a,b)=>a.h.x-b.h.x);
+      for(const o of hs){const h=o.h,cl=r.clefs.filter(c=>c.x<h.x).at(-1)||r.clefs[0]||{k:k===q.ss.length-1&&q.ss.length>1?'fc':'gc',l:k===q.ss.length-1&&q.ss.length>1?3:1},ref=cl.k==='fc'?3*7+3:cl.k==='cc'?28:cl.k==='g8'?3*7+4:4*7+4;
+        const pos=ref+Math.round((h.cy-s.bot)/s.sp*2)-cl.l*2,n='CDEFGAB'[pos%7];o.pos=pos;
+        const a=acc.filter(a=>a.x1<h.x+.2*sp&&h.x-a.x1<3.4*sp&&Math.abs((/flat|bb/.test(a.k)?a.y0+(a.y1-a.y0)*.29:a.cy)-h.cy)<.35*s.sp).at(-1);if(a)ac[pos]={sharp:1,flat:-1,nat:0,xs:2,bb:-2}[a.k];o.set=a!=null;
+        o.p=12*(Math.floor(pos/7)+1)+PC[n]+(ac[pos]??ks[n]??0)}});
+    bar.time=state.time;const full=bar.time[0]*4/bar.time[1];
+    let E=evs.filter(e=>!e.small);
+    // Eine einzelne ganze Pause füllt den ganzen Takt
+    for(let k=0;k<q.ss.length;k++){const m=E.filter(e=>e.k===k);if(m.length===1&&m[0].rest&&m[0].d===4)bar.rest1=1,E=E.filter(e=>e!==m[0])}
+    E.sort((a,b)=>a.x-b.x);const cols=[];
+    for(const e of E){const c=cols.at(-1);if(c&&e.x-c.x<1.35*sp&&!c.e.some(o=>o.k===e.k&&o.up===e.up&&e.x-o.x>.3*sp)&&(e.x-c.x<.75*sp||c.e.some(o=>o.k===e.k)))c.e.push(e);else cols.push({x:e.x,e:[e]})}
+    const solve=()=>{let t=0,ends=[];cols.forEach((c,i)=>{if(i){const n=ends.filter(e=>e>t+1e-4);t=n.length?Math.min(...n):t}c.t=t;for(const e of c.e){e.t=t;ends.push(t+e.d)}});bar.len=ends.length?Math.max(...ends):full;return Math.abs(bar.len-full)<1e-3&&q.ss.every((_,k)=>{const m=E.filter(e=>e.k===k);return!m.length||Math.abs(Math.max(...m.map(e=>e.t+e.d))-full)<1e-3})};
+    let ok=solve();
+    if(!ok){// Triolen: drei gleiche Zeiteinheiten um eine kleine 3 herum
+      const T=q.threes.filter(t=>t.x>bar.a&&t.x<bar.b);let did=false;
+      for(const t of T){let best=null;for(let k=0;k<q.ss.length;k++){const s=q.ss[k];if(t.y>s.top+7*sp||t.y<s.bot-7*sp)continue;const m=E.filter(e=>e.k===k&&!e.tr);
+          for(let i=0;i<m.length;i++)for(let j=i+1;j<m.length&&j<i+4;j++){const w=m.slice(i,j+1),sum=w.reduce((a,e)=>a+e.d,0);if(![.75,1.5,3].includes(sum))continue;const dx=Math.abs((w[0].x+w.at(-1).x)/2+.6*sp-t.x),dy=Math.max(0,t.y-s.top,s.bot-t.y);if(dx<2.2*sp&&(!best||dx+dy*.3<best.d))best={d:dx+dy*.3,w}}}
+        if(best){best.w.forEach(e=>{e.d*=2/3;e.tr=1});did=true}}
+      if(did)ok=solve()}
+    if(!ok){// sonst jede Zeile für sich von links nach rechts zählen, wenn sie aufgeht
+      const sums=q.ss.map((_,k)=>E.filter(e=>e.k===k).reduce((a,e)=>a+e.d,0)),good=sums.map(s=>Math.abs(s-full)<1e-3);
+      if(good.some(Boolean)){q.ss.forEach((_,k)=>{if(good[k]){let t=0;for(const e of E.filter(e=>e.k===k)){e.t=t;t+=e.d}}});for(const c of cols){const g=c.e.find(e=>good[e.k]);if(g){c.t=g.t;for(const e of c.e)if(!good[e.k])e.t=g.t}}bar.len=full;ok=good.every((g,k)=>g||!sums[k])}}
+    bar.even=q.ss.every((_,k)=>{const m=E.filter(e=>e.k===k);return!m.length||Math.abs(Math.max(...m.map(e=>e.t+e.d))-bar.len)<1e-3});bar.ok=ok;bar.full=full;bar.E=E;bar.cols=cols;
+    bar.at=x=>{if(!cols.length)return Math.max(0,Math.round((x-bar.a)/(bar.b-bar.a)*bar.time[0]))*4/bar.time[1];const c=cols.reduce((a,b)=>Math.abs(b.x-x)<Math.abs(a.x-x)?b:a);if(Math.abs(c.x-x)<2.6*sp)return c.t;const n=cols.findIndex(c=>c.x>x);if(n===0)return 0;const l=cols.at(n-1),r=n<0?{x:bar.b,t:bar.len}:cols[n],u=4/bar.time[1];return Math.min(bar.len-u,Math.round((l.t+(r.t-l.t)*(x-l.x)/(r.x-l.x))/u)*u)}})}
+
+// Text rund um eine Akkolade: Akkorde, Liedtext, Klammern und Sprünge
+function pdfText(q,W){const {sp}=q,barAt=x=>q.bars.find(b=>x<b.b)||q.bars.at(-1),isC=w=>!w.it&&/^[A-H]/.test(w.t)&&parseChord(w.t.replace(/[()]/g,''));
+  const lone=w=>!W.some(o=>o!==w&&!isC(o)&&!/^[-–\d|]+$/.test(o.t)&&Math.abs(o.y-w.y)<.3*w.s&&Math.max(o.x-w.x1,w.x-o.x1)<.45*w.s);
+  const up=W.filter(w=>w.y>q.top+.4*sp&&w.y<Math.min(q.ceil,q.top+22*sp));
+  q.chords=[];for(const w of up)if(isC(w)&&w.s>1.2*sp&&w.s<5*sp&&lone(w)&&w.x>q.x0-sp&&w.x<q.x1){w.used=1;q.chords.push(w)}
+  // liegt über den Akkorden noch der Text der Akkolade davor, zählt nur die unterste Akkordreihe
+  if(q.chords.length){const y=Math.min(...q.chords.map(w=>w.y));q.chords=q.chords.filter(w=>w.y<y+3*sp)}
+  for(const o of q.nums)up.push({t:o.k[1],x:o.x,x1:o.x1,y:o.y0,s:2*sp});
+  // Klammern (Volten) mit Linie darüber oder daneben
+  for(const w of up)if(/^\d[\d.,\-–]*$/.test(w.t)&&/^\d\.|^\d$|,/.test(w.t)&&!w.used&&w.y<q.top+16*sp){const b=q.bars.find(b=>w.x>Math.min(b.left,b.a)-1.5*sp&&w.x<b.a+5*sp&&q.hl.some(l=>l.y>w.y-.2*sp&&l.y<w.y+4*sp&&l.x0<w.x+sp&&l.x0>w.x-4*sp&&l.x1>w.x1+1.5*sp&&l.x1-l.x0<q.x1-q.x0+9*sp));
+      if(b){const n=new Set;for(const m of w.t.matchAll(/(\d)[-–](\d)|\d/g)){if(m[1])for(let i=+m[1];i<=+m[2];i++)n.add(i);else n.add(+m[0])}b.volta=new Set([...(b.volta||[]),...n]);w.used=1}}
+  // Sprungangaben
+  const L=[];for(const w of W.filter(w=>w.y<Math.min(q.ceil,q.top+22*sp)&&w.y>Math.max(q.floor+(q.floor>-1e8?2*sp:0),q.bot-7*sp)).sort((a,b)=>a.x-b.x)){const l=L.find(l=>Math.abs(l.y-w.y)<.3*w.s&&w.x-l.x1<2.6*w.s&&w.x>=l.x);if(l){l.t+=' '+w.t;l.x1=w.x1}else L.push({t:w.t,x:w.x,x1:w.x1,y:w.y,s:w.s})}
+  for(const l of L){const e=barAt(l.x1-sp),t=l.t;let m;
+    if(m=/\b(D\. ?S\.?|D\. ?C\.?|dal segno|da capo)/i.exec(t)){(e||{}).jump={to:/s/i.test(m[1].replace(/dal? /i,'')[m[1].length>5?0:2]||m[1])&&!/^d\. ?c|capo/i.test(m[1])?'segno':'top',end:/coda/i.test(t)?'coda':/fine/i.test(t)?'fine':''};l.j=1}
+    else if(/\bto coda\b|\bal coda\b/i.test(t)){e.toCoda=true;l.j=1}else if(/^coda\b/i.test(t)){barAt(l.x+sp).coda=true;l.j=1}
+    else if(/^fine\b/i.test(t))e.fine=true;if(/repeat (and|&|till|to) fade/i.test(t))e.fade=true}
+  for(const o of q.marks){const by=L.some(l=>Math.abs(l.y-o.cy)<2.2*sp&&/^(d\.|dal|al\b|to\b)/i.test(l.t)&&o.x>l.x-sp&&o.x<l.x1+4*sp);if(by)continue;const b=q.bars.reduce((a,b)=>Math.abs(b.left-o.x)<Math.abs(a.left-o.x)?b:a);
+    if(o.k==='segno')b.segno=true;else if(!q.bars.some(b=>b.toCoda&&Math.abs(b.b-o.x)<5*sp))b.coda=true}
+  // Liedtext unter jedem System
+  // Manche Programme zeichnen den Trennstrich als Linie
+  const dash=q.hl.filter(l=>l.x1-l.x0>.25*sp&&l.x1-l.x0<1.6*sp&&l.w<.35*sp&&l.y<q.top);
+  q.lyr=q.ss.map((s,k)=>{const low=q.ss[k+1]?.top??Math.max(q.floor,s.bot-30*sp),R=[];
+    let Z=W.filter(w=>!w.used&&w.y<s.bot-.8*sp&&w.y>low+(q.ss[k+1]?.3*sp:.5*sp)&&w.x>q.x0-9*sp&&w.x<q.x1+2*sp&&w.s>1.1*sp&&w.s<4.5*sp).sort((a,b)=>b.y-a.y);
+    for(const w of Z){const r=R.find(r=>Math.abs(r.y-w.y)<.15*w.s);r?r.w.push(w):R.push({y:w.y,s:w.s,w:[w]})}
+    for(const r of R)for(const l of dash)if(l.y>r.y+.1*r.s&&l.y<r.y+.5*r.s&&r.w.some(w=>w.x1<l.x0+.2*sp))r.w.push({t:'-',x:l.x0,x1:l.x1,y:r.y,s:r.s});
+    const rows=[];let last=s.bot;
+    for(const r of R){r.w.sort((a,b)=>a.x-b.x);const txt=r.w.map(w=>w.t).join(' '),real=r.w.filter(w=>!w.it&&/\p{L}/u.test(w.t));
+      if(r.w.every(w=>isC(w)||/^[\d.]+$/.test(w.t))&&!q.ss[k+1])break;if(last-r.y>(rows.length?3.2*r.s:11*sp))break;
+      const lab=/^\(?(\d(?:[.,\-– ]*\d)*)[.)]?(?=\s|$)/.exec(txt),kind=/tacet|instr/i.test(txt)?'tacet':/additional|zusätzlich|weitere/i.test(txt)?'extra':'';
+      if(!real.length&&!kind)continue;last=r.y;const prev=rows.filter(o=>!o.shared).at(-1);
+      const row={y:r.y,s:r.s,kind,etc:/\betc\b/i.test(txt),label:lab?new Set((lab[1].match(/\d/g)||[]).map(Number)):null,w:kind?[]:r.w.filter(w=>!/^[\d.,()]+$/.test(w.t)&&(!w.it||real.length===0)&&!/^[{}|]+$/.test(w.t)).map(w=>({...w,t:w.t.replace(/[{}_]+$/,'')})).filter(w=>w.t)};
+      if(prev&&prev.y-r.y<.8*r.s)row.shared=true;rows.push(row)}
+    return rows})}
+
+// Reihenfolge der Takte mit Wiederholungen, Klammern, D.S., D.C. und Coda
+function pdfOrder(B){const out=[],pass=new Map,lim=1500;let i=0,cur=0,jumped='',back=false;const rows=(a,b)=>Math.max(1,...B.slice(a,b).map(x=>x.rows||1));
+  const sect=c=>{let e=c+1;while(e<B.length&&!B[e].rl)e++;return[c,e]},nums=c=>{const s=new Set,[a,e]=sect(c);for(const b of B.slice(a,e))b.volta?.forEach(n=>s.add(n));return s};
+  const anyRep=B.some(b=>b.rr||b.jump);if(!anyRep){const n=rows(0,B.length);for(let p=1;p<=n;p++)B.forEach((b,i)=>out.push({i,p,sec:0}));return out}
+  pass.set(0,1);
+  while(i<B.length&&out.length<lim){const b=B[i];if(b.rl&&!back){cur=i;pass.set(cur,(pass.get(cur)||0)+1)}back=false;
+    let p=pass.get(cur),N=nums(cur),max=Math.max(0,...N);if(b.volta&&!b.volta.has(Math.min(p,max))&&max){let j=i+1;while(j<B.length&&B[j].volta&&!B[j].volta.has(Math.min(p,max)))j++;if(j>i){i=j;if(i<B.length&&!B[i].volta)B[i].rl||(cur=i,pass.set(cur,pass.get(cur)||1),back=true);continue}}
+    out.push({i,p,sec:cur});
+    if(b.rr){const [a,e]=sect(cur),M=max||(b.fade?3:Math.max(2,rows(a,i+1)));if(p<M&&!(jumped&&jumped!=='coda-done'&&!max)){pass.set(cur,p+1);i=cur;back=true;continue}if(!max){cur=i+1;if(!B[cur]?.rl)pass.set(cur,1)}}
+    if(b.fine&&jumped==='fine')break;
+    if(b.toCoda&&jumped==='coda'){const c=B.findIndex((x,k)=>x.coda&&k>i);if(c>0){jumped='coda-done';i=c;cur=c;if(!B[c].rl)pass.set(c,1);continue}}
+    if(b.jump&&!jumped){jumped=b.jump.end||'done';const s=b.jump.to==='segno'?B.findIndex(x=>x.segno):0;i=Math.max(0,s);if(!B[i].rl){cur=0;for(let k=0;k<=i;k++)if(B[k].rl)cur=k;pass.set(cur,(pass.get(cur)||1)+1);back=true}continue}
+    i++}
+  return out}
+
+async function readPdf(buf){const lib=await loadPdf();let doc;
+  try{doc=await lib.getDocument({data:new Uint8Array(buf),isEvalSupported:false,disableFontFace:true,useSystemFonts:false,stopAtErrors:false,verbosity:0}).promise}catch(e){throw Error(e?.name==='PasswordException'?'Das PDF ist mit einem Passwort geschützt.':'Dieses PDF lässt sich nicht lesen.')}
+  try{const P=[],n=Math.min(doc.numPages,40);let images=0,letters=0;for(let i=1;i<=n;i++){const pg=await pdfPage(await doc.getPage(i),lib);images+=pg.images;letters+=pg.chars.length;P.push(pdfSystems(pg,i-1))}
+    const meta=(await doc.getMetadata().catch(()=>null))?.info||{};return pdfScore(P,meta,{images,letters})}finally{doc.destroy()}}
+
+function pdfScore(P,meta,{images,letters}){const Q=P.flatMap(p=>p.sys);
+  if(!Q.length)throw Error(images&&letters<200?'Dieses PDF ist ein Scan oder Foto. Die App liest nur PDFs aus Notenprogrammen.':'In diesem PDF stehen keine Noten. Markiere den Text im PDF, kopiere ihn und füge ihn hier ein.');
+  if(!Q.some(q=>q.heads.length))throw Error(images?'Dieses PDF ist ein Scan oder Foto. Die App liest nur PDFs aus Notenprogrammen.':'Die Notenzeichen in diesem PDF kennt die App nicht.');
+  const state={time:[4,4]};
+  for(const p of P){const W=pdfWords(p.text,p.sym);p.W=W;for(const q of p.sys){q.marks=p.sym.filter(o=>/^(segno|coda)$/.test(o.k)&&o.cy>q.top&&o.cy<Math.min(q.ceil,q.top+22*q.sp));
+      q.nums=p.sym.filter(o=>/^t\d$/.test(o.k)&&o.y0>q.top+q.sp&&o.y0<Math.min(q.ceil,q.top+16*q.sp));
+      q.threes=[...W.filter(w=>w.t==='3').map(w=>({x:(w.x+w.x1)/2,y:w.y+w.s*.3})),...p.sym.filter(o=>/^[tp]3$/.test(o.k)).map(o=>({x:(o.x+o.x1)/2,y:o.cy}))];
+      pdfBars(q,state);pdfText(q,W)}}
+  // Hinter einem Doppelstrich am Zeilenende stehen oft nur neue Vorzeichen, das ist kein Takt
+  for(const q of Q)q.bars=q.bars.filter((b,i)=>i<q.bars.length-1||!i||b.E.length||b.b-b.a>14*q.sp||b.rest1);
+  const parts=Math.max(...Q.map(q=>q.ss.length)),part=(q,k)=>parts-q.ss.length+k,cnt=Array(parts).fill(0);
+  for(const q of Q)q.lyr.forEach((r,k)=>cnt[part(q,k)]+=r.reduce((a,x)=>a+x.w.length,0));const lp=Math.max(...cnt)>3?cnt.indexOf(Math.max(...cnt)):-1;
+  const B=Q.flatMap(q=>q.bars),ger=Q.some(q=>q.chords.some(w=>/^H/.test(w.t)));
+  // Ein Takt kann in der Mitte durch einen Doppelstrich geteilt sein
+  B.forEach((b,i)=>{const n=B[i+1];if(!b.ok&&n&&!n.ok&&b.even&&n.even&&b.len>0&&n.len>0&&Math.abs(b.len+n.len-b.full)<1e-3)b.ok=n.ok=true});
+  // Klammern gelten bis zum Wiederholungszeichen, Doppelstrich oder zur nächsten Klammer
+  let vo=null;for(const b of B){if(b.volta)vo=b.volta;else if(b.rl)vo=null;if(vo)b.volta=vo;if(b.rr||b.dbl)vo=null}
+  // Akkordnamen stehen je nach Programm linksbündig oder mittig über der Note
+  const off=f=>Q.flatMap(q=>q.chords.map(w=>Math.min(9,...q.bars.flatMap(b=>b.cols.map(c=>Math.abs(c.x-f(w,q))/q.sp))))).reduce((a,b)=>a+b,0),centered=off((w,q)=>(w.x+w.x1)/2-.6*q.sp)<off(w=>w.x);
+  for(const q of Q){const k=lp-(parts-q.ss.length),L=k>=0&&lp>=0?q.lyr[k]:[];q.rows=L.filter(r=>!r.shared);q.shared=L.filter(r=>r.shared);const n=q.rows.filter(r=>r.w.length).length;for(const b of q.bars)b.rows=n;
+    for(const b of q.bars)b.harm=q.chords.filter(w=>q.bars.find(z=>w.x+.2*w.s<z.b-.2*q.sp)===b).map(w=>({t:b.at(centered?(w.x+w.x1)/2-.6*q.sp:w.x),c:name(parseChord(w.t.replace(/[()]/g,''),ger))})).sort((a,b)=>a.t-b.t);
+    // Silben auf die nächste freie Note legen
+    q.lay=q.rows.map(()=>new Map);const mel=k>=0?q.bars.flatMap(b=>b.E.filter(e=>e.k===k&&e.hs.length).map(e=>({b,e}))):[];q.mel=mel;mel.forEach((m,i)=>{const p=mel[i-1];if(p)for(const h of m.e.hs)if(p.e.hs.some(a=>a.pos===h.pos&&pdfTied({h:a.h,q},h,q)))m.e.hs[0].stop=true});
+    if(mel.length)q.rows.forEach((r,ri)=>{const first=ri===0,ws=[...r.w];
+      for(const b of q.bars){let w=ws.filter(w=>(q.bars.find(z=>(w.x+w.x1)/2<z.b)||q.bars.at(-1))===b);const own=w.some(x=>/\p{L}/u.test(x.t));if(!own&&!first){const o=q.rows[0].w.filter(w=>(q.bars.find(z=>(w.x+w.x1)/2<z.b)||q.bars.at(-1))===b);w=o}
+        // Ohne Platz für den Trennstrich rücken Silben eng zusammen: am Textlauf und an den Noten wieder trennen
+        w=w.flatMap(x=>{const c=(x.cuts||[]).filter(c=>c.i<x.t.length);if(!c.length||c.length>4)return[x];const P=[];let a=0,x0=x.x;for(const k of[...c,{i:x.t.length,x:x.x1}]){P.push({...x,t:x.t.slice(a,k.i),x:x0,x1:k.x,cuts:null});a=k.i;x0=k.x}
+          const M=mel.filter(m=>m.b===b&&!m.e.hs[0].stop),nn=P.map(p=>M.reduce((a,m)=>{const d=Math.abs(m.e.x+.6*q.sp-(p.x+p.x1)/2);return!a||d<a.d?{m,d}:a},null)?.m);
+          if(P.some(p=>!/[aeiouyäöüéèà]/i.test(p.t))||nn.some((n,i)=>!n||nn.indexOf(n)!==i))return[x];return P.flatMap((p,i)=>i<P.length-1?[p,{t:'-',x:p.x1,x1:p.x1}]:[p])});
+        w=[...w,...q.shared.flatMap(s=>s.w).filter(w=>(q.bars.find(z=>(w.x+w.x1)/2<z.b)||q.bars.at(-1))===b)].sort((a,b)=>a.x-b.x);
+        let last=null;const M=mel.filter(m=>m.b===b),free=new Set(M.filter(m=>!m.e.hs[0].stop));
+        for(const x of w){for(const t of x.t.split(/(?<=\p{L}[-‐–])(?=\p{L})/u)){if(/^[-‐–—]+$/.test(t)){if(last)last.hy=true;continue}if(!/[\p{L}\d]/u.test(t))continue;
+            const c=(x.x+x.x1)/2,f=[...free].filter(m=>!last||m.e.x>last.x),z=(f.length?f:M).reduce((a,m)=>{const d=Math.min(Math.abs(m.e.x+.6*q.sp-c),Math.abs(m.e.x-x.x)+.3*q.sp);return!a||d<a.d?{m,d}:a},null);if(!z)continue;
+            const hy=/[-‐–]$/.test(t),s={s:t.replace(/[-‐–]$/,''),hy,x:z.m.e.x};const L=q.lay[ri];if(L.has(z.m.e)){const o=L.get(z.m.e);o.s+=(o.hy?'':' ')+s.s;o.hy=hy;last=o}else{L.set(z.m.e,s);last=s}free.delete(z.m.e)}}
+        b.lastHy=last?.hy}})}
+  const order=pdfOrder(B);
+  // Zusatzstrophen, die als reiner Text unter den Noten stehen
+  const extra=new Map;for(const p of P){const low=p.sys.length?p.sys.at(-1).bot-3*p.sys[0].sp:1e9,Z=(p.W||pdfWords(p.text)).filter(w=>w.y<low).sort((a,b)=>a.x-b.x),R=[];
+    for(const w of Z){const r=R.find(r=>Math.abs(r.y-w.y)<.2*w.s&&w.x-r.x1<2.5*w.s);r?(r.t+=' '+w.t,r.x1=w.x1):R.push({y:w.y,x:w.x,x1:w.x1,s:w.s,t:w.t})}
+    R.sort((a,b)=>b.y-a.y);
+    for(const h of R){const m=/^(?:verse|vers|strophe)\s*(\d)\s*[:.]?$/i.exec(h.t);if(!m)continue;const out=[];let y=h.y;for(const r of R)if(r.y<y&&Math.abs(r.x-h.x)<h.s&&y-r.y<1.9*h.s){if(/^(?:verse|vers|strophe)\s*\d/i.test(r.t))break;out.push(r.t);y=r.y}if(out.length)extra.set(+m[1],out)}}
+  // Alles auf eine Zeitachse legen
+  const notes=[],lyr=[],harm=[],bars=[],hint=new Set,runs=[];let t=0,lab=null,labSec=-1,held=[],bad=new Set,fresh=false;
+  order.forEach((o,oi)=>{const b=B[o.i],q=b.q,k=lp>=0?lp-(parts-q.ss.length):-1;if(o.sec!==labSec){labSec=o.sec;lab=null}if(q.rows.some(r=>r.label)&&!(lab&&lab.q===q))lab={q,rows:q.rows};
+    const edge=oi===0||b.rr||B[o.i].rl||order[oi+1]?.i!==o.i+1||order[oi-1]?.i!==o.i-1||oi===order.length-1;if(!b.ok&&!(edge&&b.len<b.full))bad.add(o.i);
+    const len=b.ok||edge&&b.len<b.full&&b.len>0?b.len:b.full;let ri=0,mode='';const nr=q.rows.filter(r=>r.w.length).length;
+    if(lab){const f=lab.rows.findIndex(r=>r.label&&(r.label.has(o.p)||r.etc&&o.p>=Math.min(...r.label)));if(f>=0){const r=lab.rows[f];mode=r.kind;ri=f}else ri=(o.p-1)%Math.max(1,lab.rows.filter(r=>!r.kind).length)}
+    else{const s=B.filter((x,i)=>i>=o.sec&&(i<=o.i||!x.rl)).slice(0,40),m=Math.max(1,...s.map(x=>x.rows||1));ri=(o.p-1)%m}
+    if(mode==='extra'&&!extra.has(o.p))mode='tacet';if(!q.rows[ri]?.w.length&&!mode)ri=q.rows.findIndex(r=>r.w.length);
+    const cur=[],nl=!oi||o.sec!==order[oi-1].sec||o.p!==order[oi-1].p,l0=lyr.length;
+    for(const e of b.E){const v=part(q,e.k);if(e.k===k&&mode==='tacet')continue;
+      for(const h of e.hs.filter((h,i)=>e.hs.findIndex(z=>z.p===h.p)===i)){const prev=held.find(x=>x.v===v&&x.pos===h.pos&&Math.abs(x.n.t+x.n.d-(t+e.t))<1e-4&&pdfTied(x,h,q));let n;
+        if(prev&&!(e.k===k&&!mode&&ri>=0&&q.lay[ri]?.has(e))){n=prev.n;n.d+=e.d}else{n={t:t+e.t,d:e.d,p:h.p,v};notes.push(n);if(v===lp)hint.add(v)}cur.push({n,h,pos:h.pos,v,q});held.push({n,h:h.h,pos:h.pos,v,q})}
+      if(e.k===k&&!mode&&ri>=0){const s=q.lay[ri]?.get(e);if(s)lyr.push({t:t+e.t,s:s.s+(s.hy?'':' ')})}}
+    if(nl)fresh=true;if(fresh&&lyr.length>l0){lyr[l0].nl=true;fresh=false}
+    held=held.filter(x=>x.n.t+x.n.d>t+len-1e-4);
+    if(mode==='extra'){const r=runs.at(-1),l={t,b,q,len};if(r&&r.p===o.p&&r.sec===o.sec&&r.end===t)(r.b.push(l),r.end=t+len);else runs.push({p:o.p,sec:o.sec,b:[l],end:t+len})}
+    for(const h of b.harm)harm.push({t:t+h.t,c:h.c});
+    const cmp=b.time[1]===8&&b.time[0]%3===0,u=cmp?1.5:4/b.time[1];bars.push({t,n:Math.max(1,Math.round(len/u)),len:u,m:b.time.join('/')});t+=len});
+  // Zusatzstrophen gleichmäßig verteilen: jede Zeile bekommt gleich viele Takte, die letzte Silbe die letzte Note
+  for(const r of runs){const L=extra.get(r.p),w=r.b.length/L.length;L.forEach((line,j)=>{const N=r.b.slice(Math.round(j*w),Math.round((j+1)*w)).flatMap(x=>{const l=x.q.lay[0]||new Map;return x.b.E.filter(e=>l.has(e)).map(e=>x.t+e.t)});if(!N.length)return;
+      const de=isGerman(L.join(' ')),sy=line.split(/\s+/).flatMap(w=>{const s=syllables(w,de);return s.map((x,i)=>x+(i===s.length-1?' ':''))}),d=sy.length-N.length;
+      sy.forEach((s,i)=>lyr.push({t:N[Math.max(0,i-d)],s,...(i===0&&{br:true})}))})}
+  lyr.sort((a,b)=>a.t-b.t);
+  for(const l of lyr){if(l.br)l.nl=true;delete l.br}
+  // Beginnen die gedruckten Akkorde erst später, das Vorspiel aus den Noten schätzen
+  let guess=!harm.length;const from=harm[0]?.t,pre=bars.findIndex(b=>b.t+b.n*b.len>from+1e-6);if(pre>=2){const N=notes.filter(n=>n.t<bars[pre].t-1e-6);if(N.length){harm.unshift(...detect(N,bars.slice(0,pre),bars[pre].t));guess='pre'}}
+  const same=harm.filter((h,i)=>!i||h.c!==harm[i-1].c);
+  const say=[];if(guess===true)say.push('Die Akkorde sind aus den Noten geschätzt.');if(guess==='pre')say.push('Die Akkorde im Vorspiel sind aus den Noten geschätzt.');
+  if(runs.length)say.push('Die Strophen, die nur als Text im PDF stehen, sind ungefähr auf die Melodie verteilt.');
+  if(bad.size)say.push(`${bad.size===1?'Ein Takt ging':bad.size+' von '+B.length+' Takten gingen'} beim Lesen nicht auf.`);
+  if(order.length!==B.length)say.push('Wiederholungen sind ausgeschrieben.');say.push('Hör das Lied einmal gegen.');
+  return{...pdfTitle(P,meta),hint,voices:[...new Set(notes.map(n=>n.v))].map(v=>({v,n:notes.filter(n=>n.v===v).length,name:'',lead:v===lp})),score:{notes,lyr,harm:same,bars,end:t},guess:false,note:say.join(' '),info:{bars:B.length,bad:[...bad],order:order.map(o=>o.i)}}}
+
+// Haltebogen: verbindet zwei gleiche Töne direkt nacheinander, auch über den Zeilenwechsel
+function pdfTied(a,b,q){const sp=q.sp,A=a.h,H=b.h;for(const [l,r] of a.q.arcs){if(Math.abs(l[1]-A.cy)>2.6*sp)continue;const from=l[0]>A.x-.8*sp&&l[0]<A.x1+1.6*sp;
+    if(a.q===q&&H.x>A.x?from&&Math.abs(r[1]-H.cy)<2.6*sp&&r[0]>H.x-1.6*sp&&r[0]<H.x1+.8*sp:from&&r[0]>a.q.x1-4*sp)return true}return false}
+
+function pdfTitle(P,meta){const p=P.find(p=>p.sys.length),q=p.sys[0],R=[];for(const w of p.W.filter(w=>w.y>q.top+3*q.sp).sort((a,b)=>a.x-b.x)){const r=R.find(r=>Math.abs(r.y-w.y)<.2*w.s&&w.x-r.x1<2*w.s&&Math.abs(r.s-w.s)<1);r?(r.t+=' '+w.t,r.x1=w.x1):R.push({...w})}
+  const big=R.filter(r=>/\p{L}{2}/u.test(r.t)).sort((a,b)=>b.s-a.s)[0],norm=s=>s.toLowerCase().replace(/[^\p{L}\d]/gu,'');let title=big&&big.s>2.4*q.sp?big.t:'',artist='';
+  const m=/^(.+?)\s+[-–]\s+(.+)$/.exec(String(meta.Title||''));if(m&&title){if(norm(m[2]).startsWith(norm(title)))artist=m[1];else if(norm(m[1]).startsWith(norm(title)))artist=m[2]}
+  if(title&&title===title.toUpperCase())title=title.toLowerCase().replace(/(^|[\s(\-–])(\p{L})/gu,(x,a,b)=>a+b.toUpperCase());
+  return{title:title.slice(0,120),artist:artist.slice(0,120)}}
 </script>
 <script id="songs">
 // Gemeinfreie Lieder. Notiert in einer leichten Tonart; up = Halbtöne bis zur Ausgangstonart.
