@@ -6,6 +6,7 @@ Eine App für alle, die gerade Gitarre oder Keyboard lernen. Man sucht ein Lied 
 - **Keyboard:** Noten mit dem Notennamen im Notenkopf, Akkorde als Tastenbilder, möglichst wenige schwarze Tasten
 - **Eigene Lieder:** Import aus Fotos und Scans von Noten, Noten-PDF, MIDI, MusicXML, ChordPro und Text, auch per Einfügen aus der Zwischenablage
 - **Online-Suche:** Liedtext von [LRCLIB](https://lrclib.net) und MIDI von [BitMidi](https://bitmidi.com) suchen und zu einem Lied zusammenführen
+- **Abgleich:** eigene Lieder und Favoriten nach Google-Anmeldung auf allen Geräten sehen
 - **Meine Akkorde und Favoriten:** zeigt nur Lieder, die man schon spielen kann
 
 ## Starten
@@ -25,11 +26,20 @@ Alles steckt in `index.html`, aufgeteilt in Skripte mit eigener `id`:
 | `pdf` | Noten-PDF lesen: Zeichen erkennen, Takte zusammensetzen, Wiederholungen ausschreiben |
 | `scan` | Ergebnis der Bilderkennung (Fotos, gescannte PDFs) für das Skript `pdf` aufbereiten |
 | `online` | Text und MIDI suchen, Silben auf die Melodie legen |
+| `sync` | Stände zweier Geräte zusammenführen, Kennung für den Google-Abgleich |
 | `songs` | Lieder und Melodien |
 
 Das letzte Skript ohne `id` enthält die Oberfläche.
 
 `vendor/pdf.js` ist [pdf.js](https://mozilla.github.io/pdf.js/) 4.10.38 von Mozilla, zu einer Datei gebündelt. Die App lädt es erst, wenn jemand ein PDF importiert. Neu bauen lässt es sich mit `vendor/build.sh`.
+
+## Abgleich über Google Drive
+
+Die App hat keinen Server. Nach der Anmeldung legt sie die eigenen Lieder als `simplemusic.json` in den versteckten App-Ordner im Google Drive der angemeldeten Person (Berechtigung `drive.appdata`). Andere Dateien im Drive sieht sie nicht. Je Lied gilt die jüngste Fassung oder Löschung, beim ersten Abgleich eines Geräts bleibt alles von beiden Seiten erhalten.
+
+Google gibt einer Seite ohne Server nur für etwa eine Stunde Zugriff. In dieser Zeit gleicht die App von selbst ab, danach reicht ein Tipp auf „Jetzt abgleichen“.
+
+Nötig ist eine OAuth-Client-ID vom Typ „Webanwendung“ mit eingeschalteter Google Drive API und der Adresse der Seite als autorisierter JavaScript-Quelle. Sie steht als `GOOGLE_ID` im Skript `sync` und ist nicht geheim. Einen Clientschlüssel braucht die App nicht, er gehört auch nicht ins Repository. Ist `GOOGLE_ID` leer, ist der Abgleich ausgeblendet.
 
 ## Noten-PDF
 
@@ -57,9 +67,10 @@ node test/songs.cjs
 node test/merge.cjs
 node test/pdf.cjs
 node test/scan.cjs
+node test/sync.cjs
 ```
 
-`songs` prüft bei allen Liedern Taktlängen, Silben und Akkorde. `merge` misst, wie gut Text und Melodie wieder zusammenfinden. `pdf` liest gesetzte Noten freier Lieder und vergleicht sie mit den Melodien der App. `scan` setzt gespeicherte Ergebnisse der Bilderkennung zu Liedern zusammen; die Erkennung selbst läuft nur im Browser.
+`songs` prüft bei allen Liedern Taktlängen, Silben und Akkorde. `merge` misst, wie gut Text und Melodie wieder zusammenfinden. `pdf` liest gesetzte Noten freier Lieder und vergleicht sie mit den Melodien der App. `scan` setzt gespeicherte Ergebnisse der Bilderkennung zu Liedern zusammen; die Erkennung selbst läuft nur im Browser. `sync` prüft, dass beim Zusammenführen zweier Geräte kein Lied verloren geht.
 
 ## Lieder und Lizenzen
 
