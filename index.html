@@ -47,6 +47,8 @@ aside h1{font:800 30px/34px var(--dot);padding-top:20px;text-transform:uppercase
 .song[aria-current=true] em::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--accent);margin-right:6px;vertical-align:2px}
 .state{padding:32px 24px;text-align:center;color:var(--text2)}.state strong{display:block;font:800 40px/44px var(--dot);color:var(--text)}.state .btn{color:var(--bg);margin:4px 0}.state a{color:var(--text);display:inline-block;padding:11px}
 .foot{border-top:1px solid var(--line);padding-block:12px}.foot .btn{width:100%}
+#cloud{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:44px;margin-top:4px;font-size:14px;line-height:20px;color:var(--text2)}#cloud.due{color:var(--text)}#cloud.due::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent)}
+#c-box{border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--text);padding:24px;width:min(420px,calc(100vw - 32px))}#c-box::backdrop{background:#000a}#c-box h2{font:800 30px/34px var(--dot);text-transform:uppercase}#c-box p{margin:12px 0;overflow-wrap:anywhere}#c-box .row{flex-wrap:wrap;margin-top:20px}
 main{height:100%;overflow-y:auto;display:flex;flex-direction:column}
 .in{width:100%;max-width:920px;padding-inline:clamp(16px,4vw,40px)}
 .top{padding-top:8px}#nav{gap:12px;margin-bottom:8px}
@@ -107,8 +109,9 @@ details{margin:8px 0;color:var(--text2);font-size:14px;line-height:20px}summary{
 <div id="tabs" class="tabs" role="group" aria-label="Auswahl"><button data-t="alle">Alle</button><button data-t="fav">Favoriten</button><button data-t="own">Eigene</button></div>
 <div id="opts" class="row"><button class="pill" id="onlyknown"><span>Meine Akkorde</span></button><button class="pill" id="nocapo"><span>Ohne Kapodaster</span></button></div>
 <div id="scroll"><div id="know" hidden><p>Tippe an, was du schon greifen kannst.</p><div id="chips"></div></div><p id="count" aria-live="polite" hidden></p><nav id="list" aria-label="Lieder"></nav></div>
-<div class="foot"><button id="new" class="btn fill">Lied hinzufügen</button></div>
+<div class="foot"><button id="new" class="btn fill">Lied hinzufügen</button><button id="cloud" hidden></button></div>
 </aside>
+<dialog id="c-box" aria-labelledby="c-head"><h2 id="c-head">Abgleich</h2><p id="c-text" role="status"></p><p class="hint" id="c-hint"></p><div class="row"><button id="c-go" class="btn fill"></button><button id="c-off" class="btn">Abmelden</button><button id="c-close" class="btn">Schließen</button></div></dialog>
 <main id="main">
 <section id="view">
 <div class="in top"><div class="row" id="nav"><button id="back" class="icon" aria-label="Zur Suche"><svg class="i" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><div id="inst" class="tabs" role="group" aria-label="Instrument"><button data-i="git">Gitarre</button><button data-i="key">Keyboard</button></div></div>
@@ -1053,6 +1056,24 @@ async function readScan(load,n,ui,meta={}){
     const r=pdfScore(R.map(scanPage),meta,{scan:true});if(n>pages.length)r.note=`Gelesen sind die ersten ${pages.length} von ${n} Seiten. `+r.note;return r}finally{w.terminate();ui.stop=null}}
 </script>
 
+<script id="sync">
+// Kennung der App bei Google. Sie ist kein Geheimnis. Solange sie leer ist, bleibt der Abgleich ausgeblendet
+const GOOGLE_ID='760496693935-3d2nsl0tsgkk3ds2m1u87hvt2pgc7fba.apps.googleusercontent.com';
+const plain=({id,title,artist,text,capo,tune,src,mel,at})=>({id,title,artist:artist||'',text,capo:+capo||0,tune:+tune||0,src:src||'',mel:mel||'',at:+at||0});
+// Stand aus dem Drive prüfen. Eine leere Datei ist ein leerer Stand, eine unlesbare darf nie überschrieben werden
+function readState(t){if(!t.trim())return{v:1,songs:[],gone:{},my:{fav:[],known:[],at:0}};
+  let d;try{d=JSON.parse(t)}catch{}if(!d||!Array.isArray(d.songs))throw Error('Die Datei im Google Drive ist nicht lesbar. Es wurde nichts verändert.');
+  if(d.v!==1)throw Error('Die Lieder im Google Drive stammen aus einer neueren Fassung der App. Bitte lade die Seite neu.');return d}
+// Führt zwei Stände zusammen: je Lied gilt die jüngste Fassung oder Löschung.
+// union: beim ersten Abgleich eines Geräts Favoriten und Akkorde beider Seiten behalten
+function mergeState(a,b,union,now=Date.now()){const gone={},best=new Map,strs=x=>Array.isArray(x)?x.filter(y=>typeof y==='string'):[];
+  for(const x of[a,b])for(const[id,at]of Object.entries(x.gone||{}))gone[id]=Math.max(gone[id]||0,+at||0);
+  for(const x of[a,b])for(const s of x.songs)if(s&&/^[\w-]+$/.test(s.id)&&s.title&&typeof s.title==='string'&&typeof s.text==='string'){const p=plain(s),o=best.get(p.id);if(!o||p.at>o.at)best.set(p.id,p)}
+  const songs=[...best.values()].filter(s=>!(s.id in gone)||s.at>gone[s.id]).sort((x,y)=>y.at-x.at||(x.id<y.id?-1:1));
+  const m=x=>({fav:strs(x.my?.fav),known:strs(x.my?.known),at:+x.my?.at||0}),p=m(a),q=m(b);let my=p.at>q.at?p:q;
+  if(union){const fav=[...new Set([...q.fav,...p.fav])],known=[...new Set([...q.known,...p.known])];my=fav.length===q.fav.length&&known.length===q.known.length?q:{fav,known,at:Math.max(now,p.at+1,q.at+1)}}
+  return{v:1,songs,gone:Object.fromEntries(Object.entries(gone).sort(([x],[y])=>x<y?-1:1)),my}}
+</script>
 <script id="songs">
 // Gemeinfreie Lieder. Notiert in einer leichten Tonart; up = Halbtöne bis zur Ausgangstonart.
 const FREE=[
@@ -1600,7 +1621,7 @@ function live(){const d=read(),c=chordsOf(parseSong(d.text));if(!c.length){$('e-
 // Online-Suche: Text und MIDI auswählen, laden und zusammenführen. In Claude sind fremde Adressen gesperrt.
 const inClaude=!!window.claude;let net={};
 function netReset(q=''){net={l:[],m:[],li:-1,mi:-1,run:(net.run||0)+1};$('n-q').value=q;$('n-row').hidden=inClaude;$('n-res').hidden=$('n-use').hidden=$('n-fit').hidden=true;$('n-go').disabled=$('n-use').disabled=false;
-  $('n-info').innerHTML=inClaude?'Die Suche nach Text und MIDI gibt es in der <a href="https://mayoh77.github.io/SimpleMusic/" target="_blank" rel="noopener" style="color:inherit">GitHub-Version</a>.':'Fragt lrclib.net nach dem Text und bitmidi.com nach MIDI-Dateien. Für deinen eigenen Gebrauch, die Lieder bleiben in diesem Browser.'}
+  $('n-info').innerHTML=inClaude?'Die Suche nach Text und MIDI gibt es in der <a href="https://mayoh77.github.io/SimpleMusic/" target="_blank" rel="noopener" style="color:inherit">GitHub-Version</a>.':'Fragt lrclib.net nach dem Text und bitmidi.com nach MIDI-Dateien. Für deinen eigenen Gebrauch.'}
 const clock=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 function netShow(){const none='<p class="hint">Nichts gefunden.</p>',hit=(k,i,on,b,s)=>`<button type="button" class="hit" data-k="${k}" data-i="${i}" aria-pressed="${on}"><b>${esc(b)}</b>${s?`<small>${esc(s)}</small>`:''}</button>`;
   $('n-res').hidden=false;$('n-l').innerHTML=net.lerr?`<p class="hint">${esc(net.lerr)}</p>`:net.l.map((x,i)=>hit('l',i,i===net.li,x.title,[x.artist,x.dur?clock(x.dur):'',x.synced?'mit Zeiten':''].filter(Boolean).join(' · '))).join('')||none;
@@ -1627,14 +1648,15 @@ const refit=f=>{try{fuse(+$('n-voice').value,f)}catch(e){$('n-info').textContent
 
 const toast=(t,u,l='Rückgängig')=>{$('t-text').textContent=t;undo=u;$('undo').hidden=!u;$('undo').textContent=l;$('toast').hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').hidden=true,6000)};
 const keep=()=>ls.set('songs',own);
-const plain=({id,title,artist,text,capo,tune,src,mel,at})=>({id,title,artist,text,capo,tune,src:src||'',mel:mel||'',at});
+// Löschungen merken, damit der Abgleich sie auf andere Geräte überträgt
+let gone=ls.get('gone',{});
 async function push(s){if(!col)return;try{await col.doc(s.id).set(plain(s));const x=own.find(o=>o.id===s.id);if(x&&x.at===s.at){delete x.wait;keep()}}catch{toast('Das Lied ist nur in diesem Browser gespeichert.')}}
-function save(s){s={...s,at:Date.now(),wait:1};own=[s,...own.filter(o=>o.id!==s.id)];const ok=keep();if(!ok&&!col)toast('Speichern ist in diesem Browser nicht möglich.');push(s);return s}
-async function remove(id){own=own.filter(o=>o.id!==id);keep();if(col)try{await col.doc(id).delete()}catch{toast('Löschen hat nicht geklappt. Bitte noch einmal versuchen.')}}
+function save(s){s={...s,at:Math.max(Date.now(),(own.find(o=>o.id===s.id)?.at||0)+1,(gone[s.id]||0)+1),wait:1};own=[s,...own.filter(o=>o.id!==s.id)];const ok=keep();if(!ok&&!col)toast('Speichern ist in diesem Browser nicht möglich.');push(s);drive.soon();return s}
+async function remove(id){gone[id]=Math.max(Date.now(),own.find(o=>o.id===id)?.at||0);ls.set('gone',gone);own=own.filter(o=>o.id!==id);keep();drive.soon();if(col)try{await col.doc(id).delete()}catch{toast('Löschen hat nicht geklappt. Bitte noch einmal versuchen.')}}
 
 // Favoriten und bekannte Akkorde liegen neben den Liedern im Dokument „prefs“
 async function pushMy(){if(!col)return;const at=my.at;try{await col.doc('prefs').set({fav:my.fav,known:my.known,at});if(my.at===at){delete my.wait;ls.set('my',my)}}catch{}}
-function saveMy(){my.at=Date.now();my.wait=1;ls.set('my',my);pushMy()}
+function saveMy(){my.at=Math.max(Date.now(),(my.at||0)+1);my.wait=1;ls.set('my',my);pushMy();drive.soon()}
 const flip=(a,x)=>a.includes(x)?a.filter(y=>y!==x):[...a,x];
 const chips=()=>$('chips').innerHTML=CHIPS.map(c=>`<button class="pill" data-c="${c}" aria-pressed="${my.known.includes(c)}"><span style="text-transform:none">${c}</span></button>`).join('');chips();
 const again=()=>{list();if(cur&&!editing&&find(cur)){vers=best(find(cur));pick=0;show()}};
@@ -1690,7 +1712,59 @@ $('inst').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.i===in
 let rw=0;new ResizeObserver(()=>{const w=$('main').clientWidth;if(w===rw)return;rw=w;if(isKey()&&cur&&!editing&&w)requestAnimationFrame(show)}).observe($('main'));document.fonts?.ready.then(()=>{if(isKey()&&cur&&!editing)show()});
 addEventListener('hashchange',()=>{const id=location.hash.slice(1);id&&find(id)?open(id):home()});
 
-const note=()=>$('where').textContent=col?'Deine Lieder sind privat in deinem Konto gespeichert.':'Deine Lieder sind nur in diesem Browser gespeichert.';note();
+const note=()=>$('where').textContent=col?'Deine Lieder sind privat in deinem Konto gespeichert.':drive.on()?'Deine Lieder werden mit deinem Google Drive abgeglichen.':'Deine Lieder sind nur in diesem Browser gespeichert.';
+
+// Abgleich über den versteckten App-Ordner im Google Drive der angemeldeten Person.
+// Google gibt im Browser nur Zugriff für etwa eine Stunde, danach braucht es einen Tipp auf „Jetzt abgleichen“
+const drive=(()=>{
+  const SCOPE='https://www.googleapis.com/auth/drive.appdata',FILE='simplemusic.json',API='https://www.googleapis.com/',usable=!!GOOGLE_ID&&!inClaude&&/^https?:$/.test(location.protocol);
+  // st: joined = Gerät ist angemeldet, first = noch nie abgeglichen, token und until = Zugriff und sein Ablauf
+  let st=ls.get('drive',{}),lib=null,running=null,again=false,timer=0,err='';
+  const put=x=>{st={...st,...x};ls.set('drive',st);draw()},live=()=>!!st.token&&st.until>Date.now()+60000;
+  const load=()=>lib??=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.onload=ok;s.onerror=()=>{lib=null;s.remove();no(Error('Google ist gerade nicht erreichbar.'))};document.head.append(s)});
+  const when=t=>new Date(t).toLocaleString('de',{...(new Date(t).toDateString()===new Date().toDateString()?{}:{day:'numeric',month:'numeric'}),hour:'2-digit',minute:'2-digit'});
+  function draw(){if(!usable)return;const b=$('cloud'),need=st.joined&&(!live()||err);b.hidden=false;b.disabled=!!running;b.classList.toggle('due',!!need&&!running);
+    b.textContent=running?'Wird abgeglichen …':!st.joined?'Auf allen Geräten sehen':need?'Jetzt abgleichen':st.last?'Abgeglichen '+when(st.last):'Angemeldet';
+    $('c-text').textContent=running?'Wird abgeglichen …':err||(!st.joined?'Melde dich auf jedem Gerät mit demselben Google-Konto an. Dann siehst du überall dieselben Lieder.':(st.mail?`Angemeldet als ${st.mail}.`:'Angemeldet.')+(st.last?` Zuletzt abgeglichen ${when(st.last)}.`:''));
+    $('c-hint').textContent=st.joined?'Nach dem Abmelden bleiben die Lieder auf diesem Gerät und im Google Drive erhalten.':'Die Lieder liegen in einem eigenen Bereich deines Google Drive. Andere Dateien kann die App nicht sehen.';
+    $('c-go').textContent=st.joined?'Jetzt abgleichen':'Mit Google anmelden';$('c-go').disabled=!!running;$('c-off').hidden=!st.joined;note()}
+  // Muss aus einem Klick heraus laufen, sonst blockt der Browser das Google-Fenster
+  async function login(){await load();const r=await new Promise((ok,no)=>google.accounts.oauth2.initTokenClient({client_id:GOOGLE_ID,scope:SCOPE,prompt:st.joined?'':'select_account',...(st.mail?{login_hint:st.mail}:{}),callback:ok,
+      error_callback:e=>no(Error(e.type==='popup_failed_to_open'?'Der Browser hat das Google-Fenster blockiert. Bitte erlaube Pop-ups für diese Seite.':'Die Anmeldung wurde abgebrochen.'))}).requestAccessToken());
+    if(r.error)throw Error(r.error==='access_denied'?'Google hat den Zugriff nicht erlaubt.':'Die Anmeldung hat nicht geklappt.');
+    if(!google.accounts.oauth2.hasGrantedAllScopes(r,SCOPE))throw Error('Bitte setze bei Google das Häkchen für den Zugriff auf Google Drive.');
+    put({token:r.access_token,until:Date.now()+r.expires_in*1000,...(st.joined?{}:{joined:1,first:1})})}
+  async function call(path,opt={}){let r;try{r=await fetch(API+path,{...opt,headers:{...opt.headers,Authorization:'Bearer '+st.token}})}catch{throw Error('Keine Verbindung zu Google Drive.')}
+    if(r.ok)return r;if(r.status===401){put({token:'',until:0});throw Error('Die Anmeldung ist abgelaufen. Tippe auf „Jetzt abgleichen“.')}
+    const t=await r.text();throw Error(/accessNotConfigured|SERVICE_DISABLED/.test(t)?'Die Google Drive API ist im Google-Projekt noch nicht eingeschaltet.':`Google Drive antwortet nicht richtig (${r.status}).`)}
+  async function round(){const token=st.token;
+    if(!st.mail)try{const m=(await(await call('drive/v3/about?fields=user(emailAddress)')).json()).user?.emailAddress;if(m)put({mail:m})}catch(e){if(!st.token)throw e}
+    const files=(await(await call('drive/v3/files?spaces=appDataFolder&orderBy=createdTime&pageSize=100&fields=files(id)&q='+encodeURIComponent(`name='${FILE}'`))).json()).files;
+    // Legen zwei Geräte gleichzeitig eine Datei an, zählen beide, geschrieben wird in die älteste
+    const texts=[];for(const f of files)texts.push(await(await call(`drive/v3/files/${f.id}?alt=media`,{cache:'no-store'})).text());
+    if(st.token!==token)return;
+    const m=texts.map(readState).reduce((a,b)=>mergeState(a,b),{songs:[],gone:{},my:{}}),was=JSON.stringify(own.map(plain)),wasMy=JSON.stringify([my.fav,my.known]);
+    const n=mergeState({songs:own,gone,my},m,st.first),body=JSON.stringify(n);
+    own=n.songs.map(s=>({...s}));gone={...n.gone};my={...my,...n.my,fav:[...n.my.fav],known:[...n.my.known]};const stored=keep();ls.set('gone',gone);ls.set('my',my);
+    if(was!==JSON.stringify(n.songs)||wasMy!==JSON.stringify([my.fav,my.known]))refresh();
+    if(!files.length||texts[0]!==body){const id=files[0]?.id||(await(await call('drive/v3/files?fields=id',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:FILE,parents:['appDataFolder']})})).json()).id;
+      await call(`upload/drive/v3/files/${id}?uploadType=media`,{method:'PATCH',headers:{'Content-Type':'application/json'},body})}
+    if(st.token!==token)return;put({last:Date.now(),first:0});if(!stored)throw Error('Der Speicher dieses Browsers ist voll. Neue Lieder sind hier nur bis zum Schließen der Seite zu sehen.')}
+  function refresh(){chips();list();if(!cur||editing)return;const s=find(cur);
+    if(s){vers=best(s);kv=kbest(s);pick=Math.max(0,Math.min(pick,(isKey()?kv:vers).length-1));show()}
+    else{cur=null;home();if(matchMedia('(min-width:801px)').matches)go(free[0].id);else location.hash=''}}
+  // Läuft schon ein Abgleich, folgt danach noch einer mit den neuen Änderungen
+  function sync(){if(!usable||!st.joined||!live())return draw();if(running){again=true;return running}
+    err='';running=(async()=>{try{do{again=false;await round()}while(again&&live())}catch(e){err=e.message}finally{running=null;draw()}})();draw();return running}
+  async function tap(){try{if(!live())await login()}catch(e){err=e.message;draw();if(!$('c-box').open)toast(err);return}
+    await sync();if(!$('c-box').open)toast(err||'Alle Lieder sind abgeglichen.')}
+  if(usable){$('cloud').onclick=()=>st.joined&&(!live()||err)?tap():(draw(),load().catch(()=>{}),$('c-box').showModal());$('c-go').onclick=tap;$('c-close').onclick=()=>$('c-box').close();
+    $('c-off').onclick=()=>{clearTimeout(timer);st={};err='';put({});$('c-box').close()};
+    addEventListener('online',sync);document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+    // Ein zweiter Tab derselben Seite: dessen Stand übernehmen, statt ihn später zu überschreiben
+    addEventListener('storage',e=>{if(e.key==='sm-drive'){st=ls.get('drive',{});draw()}else if(e.key==='sm-songs'&&st.joined){gone={...gone,...ls.get('gone',{})};own=mergeState({songs:own,gone},{songs:ls.get('songs',[])}).songs;refresh()}})}
+  return{on:()=>usable&&!!st.joined,soon(){if(!usable||!st.joined)return;clearTimeout(timer);timer=setTimeout(sync,1500)},start(){if(!usable)return;draw();if(st.joined){load().catch(()=>{});sync()}}}})();
+note();
 async function connect(){try{const db=await window.claude?.use?.('db'),user=await window.claude?.use?.('user'),id=user&&await user.id();if(!db||!id)return;
   const c=db.collection('data/users/'+id);
   c.onSnapshot(sn=>{if(sn.metadata?.fromCache)return;const first=!col;col=c;const wait=own.filter(o=>o.wait),w=new Set(wait.map(o=>o.id));
@@ -1701,7 +1775,7 @@ async function connect(){try{const db=await window.claude?.use?.('db'),user=awai
 function start(d){const h=location.hash.slice(1);list();
   if(h&&find(h))open(h);else if(matchMedia('(min-width:801px)').matches)open(free[0].id);
   if(d?.edit){edit(d.edit==='neu'?null:find(d.edit)||null);editing=d.edit;fill(d.f)}else if(d?.cur&&d.cur===cur){mode=d.mode;pick=Math.min(d.pick,(isKey()?kv:vers).length-1);show()}
-  connect()}
+  connect();drive.start()}
 const hot=window.claude?.hot;hot?.snapshot?.(()=>editing?{edit:editing,f:read()}:{cur,mode,pick});
 if(hot?.ready)hot.ready(start);else start(hot?.data);
 }</script>
